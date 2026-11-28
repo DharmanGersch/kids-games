@@ -30,6 +30,11 @@
       text-decoration: none;
     }
 
+    #pause-btn {
+      font: inherit;
+      cursor: pointer;
+    }
+
     /* The row that shows players, the clock and messages */
     #hud {
       font-size: 18px;
@@ -78,8 +83,9 @@
 
   <div id="top-bar">
     <a class="home-button" href="../../index.html">🏠 Home</a>
+    <button id="pause-btn" class="home-button" type="button">⏸️ Pause</button>
     <b>Zombie Night</b> &mdash;
-    drag a player to move &nbsp;|&nbsp; arrows move the selected player &nbsp;|&nbsp; drag empty squares to draw blocks, drag blocks to erase &nbsp;|&nbsp; tap a square or B + arrow = build or break &nbsp;|&nbsp; zombies sleep outside night &nbsp;|&nbsp; lava melts zombies, but each returns as two!
+    P = pause &nbsp;|&nbsp; drag a player to move &nbsp;|&nbsp; arrows move the selected player &nbsp;|&nbsp; drag empty squares to draw blocks, drag blocks to erase &nbsp;|&nbsp; tap a square or B + arrow = build or break &nbsp;|&nbsp; zombies sleep outside night &nbsp;|&nbsp; lava melts zombies, but each returns as two!
     <br>
     <button id="block-cycle" type="button" aria-label="Cycle block type"></button>
     <div id="hud">
@@ -136,11 +142,14 @@
     let pendingZombieRespawns = 0;
 
     // ----- THE GAME STATE -----
-    let state = "playing";        // "playing", "won" or "lost"
+    let state = "playing";        // "playing", "paused", "won" or "lost"
     let secondsLeft = GAME_SECONDS;
     let spawnDelay = FIRST_SPAWN; // half Zombie Defense's interval at every wave
     let spawnTimer = null;
+    let spawnDueAt = null;
     let playerSpawnTimer = null;
+    let playerSpawnDueAt = null;
+    let pausedAt = null;
     let roundStartedAt = Date.now();
     let activeNightCycle = -1;
 
@@ -199,7 +208,7 @@
       }
 
       // draw everyone (at their smooth gliding spots!)
-      const sleeping = cycleAt(Date.now()).phase !== "Night";
+      const sleeping = cycleAt(gameNow()).phase !== "Night";
       for (let z of zombies) {
         const x = z.drawX * SIZE;
         const y = screenY(z.drawY);
@@ -227,10 +236,28 @@
         ctx.textBaseline = "middle";
         ctx.fillText("💀 GAME OVER 💀", canvas.width / 2, canvas.height / 2);
       }
+      if (state === "paused") drawPaused();
+    }
+
+    function drawPaused() {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "white";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "bold 70px sans-serif";
+      ctx.fillText("⏸️ PAUSED", canvas.width / 2, canvas.height / 2 - 30);
+      ctx.font = "bold 26px sans-serif";
+      ctx.fillText("Tap here or press ▶️ Play to keep going", canvas.width / 2, canvas.height / 2 + 35);
+    }
+
+    // While paused, the world's clock stands still.
+    function gameNow() {
+      return state === "paused" ? pausedAt : Date.now();
     }
 
     function drawLava(x, y, expiresAt) {
-      const heat = Math.max(0, Math.min(1, (expiresAt - Date.now()) / (LAVA_SECONDS * 1000)));
+      const heat = Math.max(0, Math.min(1, (expiresAt - gameNow()) / (LAVA_SECONDS * 1000)));
       const heatLevel = Math.round(heat * 100);
       let sprite = lavaSprites.get(heatLevel);
       if (!sprite) {
@@ -442,6 +469,7 @@
       } else if (nightCycle === -1 && activeNightCycle !== -1) {
         clearTimeout(spawnTimer);
         spawnTimer = null;
+        spawnDueAt = null;
         activeNightCycle = -1;
       }
     }
@@ -463,9 +491,11 @@
       }
     }
 
-    function scheduleNextPlayer() {
-      const delay = 5000 + Math.random() * 25000;
+    function scheduleNextPlayer(delay) {
+      if (delay === undefined) delay = 5000 + Math.random() * 25000;
+      playerSpawnDueAt = Date.now() + delay;
       playerSpawnTimer = setTimeout(function () {
+        playerSpawnDueAt = null;
         if (state !== "playing") return;
         spawnPlayer();
         scheduleNextPlayer();
@@ -499,18 +529,20 @@
       checkIfCaught();
     }
 
-    function scheduleNextZombie() {
+    function scheduleNextZombie(delay) {
       // wait about spawnDelay seconds, but wobble it by up to 20%
-      const wobble = 0.8 + Math.random() * 0.4;
+      if (delay === undefined) delay = spawnDelay * (0.8 + Math.random() * 0.4) * 1000;
       const nightCycle = activeNightCycle;
+      spawnDueAt = Date.now() + delay;
       spawnTimer = setTimeout(function () {
+        spawnDueAt = null;
         if (state !== "playing" || cycleAt(Date.now()).phase !== "Night" ||
             Math.floor((Date.now() - roundStartedAt) / 120000) !== nightCycle ||
             Date.now() - roundStartedAt >= GAME_SECONDS * 1000) return;
         spawnWave();
         spawnDelay = Math.max(2.5, spawnDelay - 0.5);
         if (state === "playing") scheduleNextZombie();
-      }, spawnDelay * wobble * 1000);
+      }, delay);
     }
 
     function moveOneZombie(z) {
@@ -662,6 +694,12 @@
       justDragged = false;
       roundStartedAt = Date.now();
       activeNightCycle = -1;
+      clearTimeout(spawnTimer);
+      clearTimeout(playerSpawnTimer);
+      spawnDueAt = null;
+      playerSpawnDueAt = null;
+      pausedAt = null;
+      showPauseButton();
       setMessage("");
       document.getElementById("restart-btn").style.display = "none";
       updateHud();
@@ -669,6 +707,63 @@
       scheduleNextPlayer();
     }
     document.getElementById("restart-btn").addEventListener("click", restartGame);
+
+    // ----- PAUSE AND PLAY -----
+    const pauseButton = document.getElementById("pause-btn");
+    let pausedSpawnLeft = null;
+    let pausedPlayerSpawnLeft = null;
+
+    function showPauseButton() {
+      pauseButton.textContent = state === "paused" ? "▶️ Play" : "⏸️ Pause";
+    }
+
+    function pauseGame() {
+      if (state !== "playing") return;
+      state = "paused";
+      pausedAt = Date.now();
+      pausedSpawnLeft = spawnDueAt === null ? null : Math.max(0, spawnDueAt - pausedAt);
+      pausedPlayerSpawnLeft = playerSpawnDueAt === null ? null : Math.max(0, playerSpawnDueAt - pausedAt);
+      clearTimeout(spawnTimer);
+      clearTimeout(playerSpawnTimer);
+      spawnDueAt = null;
+      playerSpawnDueAt = null;
+      dragging = null;
+      dragPointerId = null;
+      drawing = null;
+      showPauseButton();
+    }
+
+    function resumeGame() {
+      if (state !== "paused") return;
+      // Push every clock forward by the paused time so nothing moved on.
+      const pausedFor = Date.now() - pausedAt;
+      roundStartedAt += pausedFor;
+      for (let [spot, expiresAt] of lavaExpiry) lavaExpiry.set(spot, expiresAt + pausedFor);
+      state = "playing";
+      pausedAt = null;
+      if (pausedSpawnLeft !== null) scheduleNextZombie(pausedSpawnLeft);
+      scheduleNextPlayer(pausedPlayerSpawnLeft === null ? undefined : pausedPlayerSpawnLeft);
+      pausedSpawnLeft = null;
+      pausedPlayerSpawnLeft = null;
+      previousFrame = null;
+      showPauseButton();
+    }
+
+    function togglePause() {
+      if (state === "paused") resumeGame();
+      else pauseGame();
+    }
+
+    pauseButton.addEventListener("click", togglePause);
+    canvas.addEventListener("click", function (event) {
+      if (state !== "paused") return;
+      event.stopImmediatePropagation();   // this tap only resumes - it doesn't build
+      resumeGame();
+    });
+    // Leaving the tab or app pauses automatically.
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) pauseGame();
+    });
 
     // ----- THE CELEBRATION (exploding stars!) -----
     let stars = [];
@@ -769,6 +864,11 @@
 
     document.addEventListener("keydown", function (event) {
       const key = event.key;
+
+      if (key === "p" || key === "P") {
+        togglePause();
+        return;
+      }
 
       if (key === "b" || key === "B") bHeld = true;
 

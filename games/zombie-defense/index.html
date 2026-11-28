@@ -30,6 +30,11 @@
       text-decoration: none;
     }
 
+    #pause-btn {
+      font: inherit;
+      cursor: pointer;
+    }
+
     /* The row that shows lives, the clock and messages */
     #hud {
       font-size: 18px;
@@ -97,8 +102,9 @@
 
   <div id="top-bar">
     <a class="home-button" href="../../index.html">🏠 Home</a>
+    <button id="pause-btn" class="home-button" type="button">⏸️ Pause</button>
     <b>Zombie Defense</b> &mdash;
-    drag or arrows = walk &nbsp;|&nbsp; B + arrow or tap a square = build or break &nbsp;|&nbsp; 1 to 0 = pick a block &nbsp;|&nbsp; tap a zombie to bop it!
+    P = pause &nbsp;|&nbsp; drag or arrows = walk &nbsp;|&nbsp; B + arrow or tap a square = build or break &nbsp;|&nbsp; 1 to 0 = pick a block &nbsp;|&nbsp; tap a zombie to bop it!
     <br>
     Character:
     <button class="emoji-button picked">🙂</button>
@@ -161,11 +167,12 @@
     let zombies = [];             // each zombie is { x, y, drawX, drawY, lives }
 
     // ----- THE GAME STATE -----
-    let state = "playing";        // "playing", "won" or "lost"
+    let state = "playing";        // "playing", "paused", "won" or "lost"
     let lives = START_LIVES;
     let secondsLeft = GAME_SECONDS;
     let spawnDelay = FIRST_SPAWN; // seconds between zombies (shrinks over time)
     let spawnTimer = null;
+    let spawnDueAt = null;
 
     // ----- DRAWING -----
     const canvas = document.getElementById("game");
@@ -230,6 +237,17 @@
         ctx.fillStyle = "#FF5252";
         ctx.font = "bold 70px sans-serif";
         ctx.fillText("💀 GAME OVER 💀", canvas.width / 2, canvas.height / 2);
+      }
+      if (state === "paused") {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "white";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "bold 70px sans-serif";
+        ctx.fillText("⏸️ PAUSED", canvas.width / 2, canvas.height / 2 - 30);
+        ctx.font = "bold 26px sans-serif";
+        ctx.fillText("Tap here or press ▶️ Play to keep going", canvas.width / 2, canvas.height / 2 + 35);
       }
     }
 
@@ -343,15 +361,17 @@
       checkIfCaught();
     }
 
-    function scheduleNextZombie() {
+    function scheduleNextZombie(delay) {
       // wait about spawnDelay seconds, but wobble it by up to 20%
-      const wobble = 0.8 + Math.random() * 0.4;
+      if (delay === undefined) delay = spawnDelay * (0.8 + Math.random() * 0.4) * 1000;
+      spawnDueAt = Date.now() + delay;
       spawnTimer = setTimeout(function () {
+        spawnDueAt = null;
         if (state !== "playing") return;
         spawnWave();
         spawnDelay = Math.max(5, spawnDelay - 1);   // each wave comes a second sooner
         scheduleNextZombie();
-      }, spawnDelay * wobble * 1000);
+      }, delay);
     }
 
     function moveOneZombie(z) {
@@ -486,9 +506,53 @@
       setMessage("");
       document.getElementById("restart-btn").style.display = "none";
       updateHud();
+      clearTimeout(spawnTimer);
+      showPauseButton();
       scheduleNextZombie();
     }
     document.getElementById("restart-btn").addEventListener("click", restartGame);
+
+    // ----- PAUSE AND PLAY -----
+    const pauseButton = document.getElementById("pause-btn");
+    let pausedSpawnLeft = null;
+
+    function showPauseButton() {
+      pauseButton.textContent = state === "paused" ? "▶️ Play" : "⏸️ Pause";
+    }
+
+    function pauseGame() {
+      if (state !== "playing") return;
+      state = "paused";
+      pausedSpawnLeft = spawnDueAt === null ? null : Math.max(0, spawnDueAt - Date.now());
+      clearTimeout(spawnTimer);
+      spawnDueAt = null;
+      dragging = false;
+      showPauseButton();
+    }
+
+    function resumeGame() {
+      if (state !== "paused") return;
+      state = "playing";
+      scheduleNextZombie(pausedSpawnLeft === null ? undefined : pausedSpawnLeft);
+      pausedSpawnLeft = null;
+      showPauseButton();
+    }
+
+    function togglePause() {
+      if (state === "paused") resumeGame();
+      else pauseGame();
+    }
+
+    pauseButton.addEventListener("click", togglePause);
+    canvas.addEventListener("click", function (event) {
+      if (state !== "paused") return;
+      event.stopImmediatePropagation();   // this tap only resumes - it doesn't build
+      resumeGame();
+    });
+    // Leaving the tab or app pauses automatically.
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) pauseGame();
+    });
 
     // ----- THE CELEBRATION (exploding stars!) -----
     let stars = [];
@@ -587,6 +651,11 @@
 
     document.addEventListener("keydown", function (event) {
       const key = event.key;
+
+      if (key === "p" || key === "P") {
+        togglePause();
+        return;
+      }
 
       if (key === "b" || key === "B") bHeld = true;
 
