@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Zombie Defense</title>
+  <title>Zombie Night</title>
   <style>
     html, body {
       margin: 0;
       height: 100%;
       overflow: hidden;    /* no scrollbars - the game fills the window */
       font-family: sans-serif;
-      background: #87CEEB; /* sky blue */
+      background: linear-gradient(var(--sky-top, #87CEEB), var(--sky-bottom, #d8f3ff));
     }
 
     /* The bar across the top of the screen */
@@ -19,7 +19,18 @@
       padding: 5px;
     }
 
-    /* The row that shows lives, the clock and messages */
+    .home-button {
+      float: left;
+      margin-right: 8px;
+      padding: 6px 10px;
+      border: 2px solid #555;
+      border-radius: 8px;
+      background: white;
+      color: black;
+      text-decoration: none;
+    }
+
+    /* The row that shows players, the clock and messages */
     #hud {
       font-size: 18px;
       margin-top: 4px;
@@ -27,24 +38,11 @@
 
     #message {
       font-weight: bold;
-      color: #B00020;
+      color: #ff6262;
     }
 
-    /* The buttons for picking your character */
-    .emoji-button {
-      font-size: 24px;
-      padding: 2px 8px;
-      margin: 2px;
-      cursor: pointer;
-      border: 2px solid gray;
-      border-radius: 8px;
-      background: white;
-    }
-
-    /* The buttons for picking a block type */
-    .block-button {
-      width: 36px;
-      height: 36px;
+    #block-cycle {
+      padding: 6px 10px;
       margin: 2px;
       cursor: pointer;
       border: 2px solid gray;
@@ -52,12 +50,6 @@
       color: white;
       font-weight: bold;
       text-shadow: 0 0 3px black;
-    }
-
-    /* The button you picked glows orange */
-    .picked {
-      border: 3px solid orange;
-      box-shadow: 0 0 6px orange;
     }
 
     #restart-btn {
@@ -75,61 +67,27 @@
     /* The game world */
     canvas {
       display: block;
-      background: white;
+      background: transparent;
       cursor: pointer;
       touch-action: none;   /* fingers control the game, not the page */
     }
 
-    /* The on-screen arrow pad (great for tablets and phones) */
-    #dpad {
-      position: fixed;
-      right: 15px;
-      bottom: 15px;
-      display: grid;
-      grid-template-columns: 52px 52px 52px;
-      grid-template-rows: 52px 52px 52px;
-      gap: 4px;
-      opacity: 0.85;
-    }
-
-    #dpad button {
-      font-size: 26px;
-      border: 2px solid #555;
-      border-radius: 10px;
-      background: white;
-      cursor: pointer;
-      touch-action: manipulation;   /* no double-tap zoom on the buttons */
-      user-select: none;
-    }
-
-    /* the build toggle glows orange when it's on */
-    #pad-build.picked {
-      border: 3px solid orange;
-      box-shadow: 0 0 6px orange;
-      background: #FFF3C4;
-    }
   </style>
 </head>
 <body>
 
   <div id="top-bar">
-    <b>Zombie Defense</b> &mdash;
-    drag or arrows = walk &nbsp;|&nbsp; B + arrow (or 🧱 + pad) = build or break &nbsp;|&nbsp; 1 to 0 = pick a block &nbsp;|&nbsp; tap a zombie to bop it!
+    <a class="home-button" href="../../index.html">🏠 Home</a>
+    <b>Zombie Night</b> &mdash;
+    drag a player to move &nbsp;|&nbsp; arrows move the selected player &nbsp;|&nbsp; B + arrow or tap a square = build or break &nbsp;|&nbsp; zombies sleep outside night &nbsp;|&nbsp; lava melts zombies, but each returns as two!
     <br>
-    Character:
-    <button class="emoji-button picked">🙂</button>
-    <button class="emoji-button">🐱</button>
-    <button class="emoji-button">🤖</button>
-    <button class="emoji-button">🦄</button>
-    <button class="emoji-button">🐸</button>
-    <button class="emoji-button">🌟</button>
-    <button class="emoji-button">🧟</button>
-    &nbsp; Blocks:
-    <span id="hotbar"></span>
+    <button id="block-cycle" type="button" aria-label="Cycle block type"></button>
     <div id="hud">
-      Lives: <span id="lives"></span> &nbsp;|&nbsp;
+      Players: <span id="player-count"></span> &nbsp;|&nbsp;
+      <span id="day-phase">Day</span> &nbsp;|&nbsp;
       Time left: <span id="clock">5:00</span> &nbsp;|&nbsp;
       Zombies: <span id="zombie-count">0</span>
+      <span id="respawn-status"></span>
       <span id="message"></span>
       <button id="restart-btn">Play again!</button>
     </div>
@@ -137,30 +95,17 @@
 
   <canvas id="game"></canvas>
 
-  <!-- on-screen arrows, laid out like a plus sign -->
-  <div id="dpad">
-    <span></span>
-    <button id="pad-up">⬆️</button>
-    <span></span>
-    <button id="pad-left">⬅️</button>
-    <button id="pad-build" title="Build mode">🧱</button>
-    <button id="pad-right">➡️</button>
-    <span></span>
-    <button id="pad-down">⬇️</button>
-    <span></span>
-  </div>
-
   <script>
     // ----- SETTINGS -----
     const SIZE = 40;              // each square is 40 pixels big
-    const START_LIVES = 5;        // how many lives you start with
     const GAME_SECONDS = 5 * 60;  // survive this long to win (5 minutes)
-    const FIRST_SPAWN = 30;       // seconds until the first zombie (roughly)
+    const FIRST_SPAWN = 15;       // half Zombie Defense's wave interval
+    const LAVA_SECONDS = 10;
+    const STONE = 4;
     const ZOMBIE_STEP_MS = 600;   // zombies take a step this often
-    const ZOMBIE_LIVES = 3;       // how many bops it takes to pop a zombie
     const BLOCK_STRENGTH = 10;    // how many zombie bumps a block survives
-    const LAVA = 6;               // which block number is Lava (it's special!)
-    const SLIDE_SPEED = 0.25;     // how fast everyone glides between squares (0 to 1)
+    const LAVA = 3;
+    const SLIDE_SPEED = 0.25;     // fraction of distance covered per 60 Hz frame
     let COLS = 0;                 // how many squares across
     let ROWS = 0;                 // how many squares up
 
@@ -168,15 +113,11 @@
     const BLOCK_TYPES = [
       { name: "Dirt",  color: "#8B5A2B" },
       { name: "Grass", color: "#4CAF50" },
-      { name: "Stone", color: "#9E9E9E" },
-      { name: "Wood",  color: "#DEB887" },
-      { name: "Sand",  color: "#F0E68C" },
       { name: "Water", color: "#4FC3F7" },
       { name: "Lava",  color: "#FF5722" },
-      { name: "Rose",  color: "#E91E63" },
-      { name: "Snow",  color: "#FFFFFF" },
-      { name: "Coal",  color: "#37474F" }
+      { name: "Stone", color: "#9E9E9E" }
     ];
+    const BUILDABLE_BLOCKS = [0, 1, 2, LAVA];
     let currentBlock = 0;
 
     // ----- THE WORLD -----
@@ -185,21 +126,46 @@
     // at the TOP and the RIGHT - the ground stays put!
     // Everyone has a real spot (x, y) on the grid, and a drawing spot
     // (drawX, drawY) that glides smoothly towards it every frame.
-    let player = { x: 7, y: 0, drawX: 7, drawY: 0, emoji: "🙂" };
+    let player = { x: 7, y: 0, drawX: 7, drawY: 0 };
+    let players = [player];
     let blocks = new Map();       // spot like "3,4" -> block type number
     let blockDamage = new Map();  // spot -> how many times zombies bumped it
-    let zombies = [];             // each zombie is { x, y, drawX, drawY, lives }
+    let lavaExpiry = new Map();   // spot -> time the lava turns to stone
+    let zombies = [];             // each zombie is { x, y, drawX, drawY }
+    let zombiePositions = new Set();
+    let pendingZombieRespawns = 0;
 
     // ----- THE GAME STATE -----
     let state = "playing";        // "playing", "won" or "lost"
-    let lives = START_LIVES;
     let secondsLeft = GAME_SECONDS;
-    let spawnDelay = FIRST_SPAWN; // seconds between zombies (shrinks over time)
+    let spawnDelay = FIRST_SPAWN; // half Zombie Defense's interval at every wave
     let spawnTimer = null;
+    let playerSpawnTimer = null;
+    let roundStartedAt = Date.now();
+    let activeNightCycle = -1;
 
     // ----- DRAWING -----
     const canvas = document.getElementById("game");
     const ctx = canvas.getContext("2d");
+    const gridCanvas = document.createElement("canvas");
+    const gridCtx = gridCanvas.getContext("2d");
+
+    function makeEmojiSprite(emoji, fontSize) {
+      const sprite = document.createElement("canvas");
+      sprite.width = SIZE;
+      sprite.height = SIZE;
+      const spriteCtx = sprite.getContext("2d");
+      spriteCtx.font = fontSize + "px serif";
+      spriteCtx.textAlign = "center";
+      spriteCtx.textBaseline = "middle";
+      spriteCtx.fillText(emoji, SIZE / 2, SIZE / 2);
+      return sprite;
+    }
+
+    const zombieSprite = makeEmojiSprite("🧟", 32);
+    const playerSprite = makeEmojiSprite("🙂", 32);
+    const sleepSprite = makeEmojiSprite("💤", 14);
+    const lavaSprites = new Map();
 
     // turn a world row (counted from the bottom) into screen pixels
     function screenY(y) {
@@ -211,27 +177,19 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       // draw the grid lines (starting from the bottom!)
-      ctx.strokeStyle = "#ddd";
-      for (let col = 0; col <= COLS; col++) {
-        ctx.beginPath();
-        ctx.moveTo(col * SIZE, canvas.height - ROWS * SIZE);
-        ctx.lineTo(col * SIZE, canvas.height);
-        ctx.stroke();
-      }
-      for (let row = 0; row <= ROWS; row++) {
-        ctx.beginPath();
-        ctx.moveTo(0, canvas.height - row * SIZE);
-        ctx.lineTo(COLS * SIZE, canvas.height - row * SIZE);
-        ctx.stroke();
-      }
+      ctx.drawImage(gridCanvas, 0, 0);
 
       // draw every block in its own color
       for (let [spot, blockType] of blocks) {
         let [x, y] = spot.split(",").map(Number);
         const type = BLOCK_TYPES[blockType];
         if (!type) continue;
-        ctx.fillStyle = type.color;
-        ctx.fillRect(x * SIZE + 1, screenY(y) + 1, SIZE - 2, SIZE - 2);
+        if (blockType === LAVA) {
+          drawLava(x, y, lavaExpiry.get(spot));
+        } else {
+          ctx.fillStyle = type.color;
+          ctx.fillRect(x * SIZE + 1, screenY(y) + 1, SIZE - 2, SIZE - 2);
+        }
         ctx.strokeStyle = "rgba(0, 0, 0, 0.3)";
         ctx.strokeRect(x * SIZE + 1, screenY(y) + 1, SIZE - 2, SIZE - 2);
 
@@ -241,17 +199,23 @@
       }
 
       // draw everyone (at their smooth gliding spots!)
-      ctx.font = "32px serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
+      const sleeping = cycleAt(Date.now()).phase !== "Night";
       for (let z of zombies) {
-        ctx.fillText("🧟", z.drawX * SIZE + SIZE / 2, screenY(z.drawY) + SIZE / 2);
-        // little green hearts show the zombie's lives
-        ctx.font = "9px serif";
-        ctx.fillText("💚".repeat(z.lives), z.drawX * SIZE + SIZE / 2, screenY(z.drawY) + 5);
-        ctx.font = "32px serif";
+        const x = z.drawX * SIZE;
+        const y = screenY(z.drawY);
+        ctx.drawImage(zombieSprite, x, y);
+        if (sleeping) {
+          ctx.drawImage(sleepSprite, x + SIZE * 0.3, y - SIZE * 0.375);
+        }
       }
-      ctx.fillText(player.emoji, player.drawX * SIZE + SIZE / 2, screenY(player.drawY) + SIZE / 2);
+      for (let person of players) {
+        if (person === player) {
+          ctx.strokeStyle = "#ffb300";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(person.drawX * SIZE + 2, screenY(person.drawY) + 2, SIZE - 4, SIZE - 4);
+        }
+        ctx.drawImage(playerSprite, person.drawX * SIZE, screenY(person.drawY));
+      }
 
       // if the game is over, say so in big letters
       if (state === "lost") {
@@ -259,8 +223,39 @@
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.fillStyle = "#FF5252";
         ctx.font = "bold 70px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
         ctx.fillText("💀 GAME OVER 💀", canvas.width / 2, canvas.height / 2);
       }
+    }
+
+    function drawLava(x, y, expiresAt) {
+      const heat = Math.max(0, Math.min(1, (expiresAt - Date.now()) / (LAVA_SECONDS * 1000)));
+      const heatLevel = Math.round(heat * 100);
+      let sprite = lavaSprites.get(heatLevel);
+      if (!sprite) {
+        const level = heatLevel / 100;
+        const margin = 16;
+        sprite = document.createElement("canvas");
+        sprite.width = SIZE + margin * 2;
+        sprite.height = SIZE + margin * 2;
+        const spriteCtx = sprite.getContext("2d");
+        const left = margin + 1;
+        const top = margin + 1;
+        const stone = [158, 158, 158];
+        const glow = spriteCtx.createRadialGradient(left + SIZE * 0.4, top + SIZE * 0.3, 1,
+                                                    left + SIZE / 2, top + SIZE / 2, SIZE * 0.7);
+        glow.addColorStop(0, mixColor(stone, [255, 245, 157], level));
+        glow.addColorStop(0.35, mixColor(stone, [255, 152, 0], level));
+        glow.addColorStop(0.7, mixColor(stone, [229, 57, 0], level));
+        glow.addColorStop(1, mixColor(stone, [109, 22, 0], level));
+        spriteCtx.shadowColor = "rgba(255, 103, 0, " + level + ")";
+        spriteCtx.shadowBlur = 12 * level;
+        spriteCtx.fillStyle = glow;
+        spriteCtx.fillRect(left, top, SIZE - 2, SIZE - 2);
+        lavaSprites.set(heatLevel, sprite);
+      }
+      ctx.drawImage(sprite, x * SIZE - 16, screenY(y) - 16);
     }
 
     // ----- CRACKS ON DAMAGED BLOCKS -----
@@ -286,18 +281,34 @@
 
     // ----- SMOOTH GLIDING -----
     // every frame, drawing spots slide a little closer to the real spots
-    function slide(current, target) {
+    function slide(current, target, amount) {
       const diff = target - current;
       if (Math.abs(diff) < 0.01) return target;   // close enough - snap on
-      return current + diff * SLIDE_SPEED;
+      return current + diff * amount;
     }
 
-    function gameFrame() {
-      player.drawX = slide(player.drawX, player.x);
-      player.drawY = slide(player.drawY, player.y);
+    let previousFrame = null;
+    function gameFrame(timestamp) {
+      const elapsed = previousFrame === null ? 1000 / 60 : Math.min(timestamp - previousFrame, 250);
+      previousFrame = timestamp;
+      const slideAmount = 1 - Math.pow(1 - SLIDE_SPEED, elapsed / (1000 / 60));
+      if (state === "playing") {
+        if (Date.now() - roundStartedAt >= GAME_SECONDS * 1000) {
+          secondsLeft = 0;
+          updateHud();
+          gameWon();
+        } else {
+          updateDayNight();
+          coolLava();
+        }
+      }
+      for (let person of players) {
+        person.drawX = slide(person.drawX, person.x, slideAmount);
+        person.drawY = slide(person.drawY, person.y, slideAmount);
+      }
       for (let z of zombies) {
-        z.drawX = slide(z.drawX, z.x);
-        z.drawY = slide(z.drawY, z.y);
+        z.drawX = slide(z.drawX, z.x, slideAmount);
+        z.drawY = slide(z.drawY, z.y, slideAmount);
       }
 
       draw();
@@ -313,10 +324,25 @@
       canvas.height = window.innerHeight - topBar.offsetHeight;
       COLS = Math.floor(canvas.width / SIZE);
       ROWS = Math.floor(canvas.height / SIZE);
+      gridCanvas.width = canvas.width;
+      gridCanvas.height = canvas.height;
+      gridCtx.strokeStyle = "rgba(128, 128, 128, 0.35)";
+      gridCtx.beginPath();
+      for (let col = 0; col <= COLS; col++) {
+        gridCtx.moveTo(col * SIZE, canvas.height - ROWS * SIZE);
+        gridCtx.lineTo(col * SIZE, canvas.height);
+      }
+      for (let row = 0; row <= ROWS; row++) {
+        gridCtx.moveTo(0, canvas.height - row * SIZE);
+        gridCtx.lineTo(COLS * SIZE, canvas.height - row * SIZE);
+      }
+      gridCtx.stroke();
 
-      // if the window shrank, keep the player inside the world
-      if (player.x >= COLS) player.x = COLS - 1;
-      if (player.y >= ROWS) player.y = ROWS - 1;
+      // if the window shrank, keep players inside the world
+      for (let person of players) {
+        if (person.x >= COLS) person.x = Math.max(0, COLS - 1);
+        if (person.y >= ROWS) person.y = Math.max(0, ROWS - 1);
+      }
 
       draw();
     }
@@ -324,10 +350,11 @@
 
     // ----- HELPERS -----
     function hasZombieAt(x, y) {
-      for (let z of zombies) {
-        if (z.x === x && z.y === y) return true;
-      }
-      return false;
+      return zombiePositions.has(x + "," + y);
+    }
+
+    function playerAt(x, y) {
+      return players.find(function (person) { return person.x === x && person.y === y; });
     }
 
     function setMessage(text) {
@@ -335,8 +362,10 @@
     }
 
     function updateHud() {
-      document.getElementById("lives").textContent = "❤️".repeat(lives) + "🖤".repeat(START_LIVES - lives);
+      document.getElementById("player-count").textContent = players.length;
       document.getElementById("zombie-count").textContent = zombies.length;
+      document.getElementById("respawn-status").textContent = pendingZombieRespawns
+        ? " (waiting to respawn: " + pendingZombieRespawns + ")" : "";
       const minutes = Math.floor(secondsLeft / 60);
       const seconds = secondsLeft % 60;
       document.getElementById("clock").textContent = minutes + ":" + String(seconds).padStart(2, "0");
@@ -344,31 +373,123 @@
 
     // ----- BUILDING OR BREAKING ONE SPOT -----
     function buildOrBreak(spot) {
+      coolLava();
       if (blocks.has(spot)) {
         blocks.delete(spot);      // already a block there? break it
+        lavaExpiry.delete(spot);
       } else {
         blocks.set(spot, currentBlock);
+        if (currentBlock === LAVA) lavaExpiry.set(spot, Date.now() + LAVA_SECONDS * 1000);
       }
       blockDamage.delete(spot);   // new or gone - either way, no cracks
     }
 
+    function coolLava() {
+      const now = Date.now();
+      for (let [spot, expiresAt] of lavaExpiry) {
+        if (now >= expiresAt) {
+          blocks.set(spot, STONE);
+          lavaExpiry.delete(spot);
+          blockDamage.delete(spot);
+        }
+      }
+    }
+
+    // Each two-minute cycle has 45 seconds of day/night and 15-second transitions.
+    function cycleAt(now) {
+      const seconds = ((now - roundStartedAt) / 1000) % 120;
+      if (seconds < 45) return { phase: "Day", darkness: 0 };
+      if (seconds < 60) return { phase: "Dusk", darkness: (seconds - 45) / 15 };
+      if (seconds < 105) return { phase: "Night", darkness: 1 };
+      return { phase: "Dawn", darkness: 1 - (seconds - 105) / 15 };
+    }
+
+    function mixColor(day, night, amount) {
+      return "rgb(" + day.map(function (value, i) {
+        return Math.round(value + (night[i] - value) * amount);
+      }).join(", ") + ")";
+    }
+
+    let lastSky = "";
+    let lastPhase = "";
+    function updateDayNight() {
+      const cycle = cycleAt(Date.now());
+      const top = mixColor([135, 206, 235], [11, 16, 38], cycle.darkness);
+      const bottom = mixColor([216, 243, 255], [38, 51, 86], cycle.darkness);
+      const sky = top + bottom;
+      if (sky !== lastSky) {
+        document.body.style.setProperty("--sky-top", top);
+        document.body.style.setProperty("--sky-bottom", bottom);
+        document.getElementById("top-bar").style.color = cycle.darkness > 0.6 ? "white" : "black";
+        lastSky = sky;
+      }
+      if (cycle.phase !== lastPhase) {
+        document.getElementById("day-phase").textContent = cycle.phase;
+        lastPhase = cycle.phase;
+      }
+
+      const nightCycle = cycle.phase === "Night" ? Math.floor((Date.now() - roundStartedAt) / 120000) : -1;
+      if (nightCycle !== -1 && nightCycle !== activeNightCycle) {
+        clearTimeout(spawnTimer);
+        activeNightCycle = nightCycle;
+        spawnWave();
+        if (state === "playing") scheduleNextZombie();
+      } else if (nightCycle === -1 && activeNightCycle !== -1) {
+        clearTimeout(spawnTimer);
+        spawnTimer = null;
+        activeNightCycle = -1;
+      }
+    }
+
+    function spawnPlayer() {
+      // Reservoir sampling chooses an empty square even when the world is crowded.
+      let chosen = null;
+      let freeSquares = 0;
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          if (blocks.has(x + "," + y) || hasZombieAt(x, y) || playerAt(x, y)) continue;
+          freeSquares++;
+          if (Math.random() < 1 / freeSquares) chosen = { x: x, y: y };
+        }
+      }
+      if (chosen) {
+        players.push({ x: chosen.x, y: chosen.y, drawX: chosen.x, drawY: chosen.y });
+        updateHud();
+      }
+    }
+
+    function scheduleNextPlayer() {
+      const delay = 5000 + Math.random() * 25000;
+      playerSpawnTimer = setTimeout(function () {
+        if (state !== "playing") return;
+        spawnPlayer();
+        scheduleNextPlayer();
+      }, delay);
+    }
+
     // ----- ZOMBIES -----
     function spawnZombie() {
-      // try a few random columns along the TOP row until we find a free one
-      for (let tries = 0; tries < 20; tries++) {
-        const x = Math.floor(Math.random() * COLS);
+      if (COLS <= 0 || ROWS <= 0) return false;
+      // Start at a random column, then check every top-row square.
+      const start = Math.floor(Math.random() * COLS);
+      for (let offset = 0; offset < COLS; offset++) {
+        const x = (start + offset) % COLS;
         const y = ROWS - 1;
         if (blocks.has(x + "," + y) || hasZombieAt(x, y)) continue;
         // drawY starts one row higher, so new zombies slide down into view
-        zombies.push({ x: x, y: y, drawX: x, drawY: y + 1, lives: ZOMBIE_LIVES });
-        return;
+        zombies.push({ x: x, y: y, drawX: x, drawY: y + 1 });
+        zombiePositions.add(x + "," + y);
+        return true;
       }
+      return false;
     }
 
     function spawnWave() {
       // each wave DOUBLES the zombies: 1, then 2, then 4, then 8...
       const howMany = Math.max(1, zombies.length);
-      for (let i = 0; i < howMany; i++) spawnZombie();
+      for (let i = 0; i < howMany; i++) {
+        if (!spawnZombie()) break;
+      }
       updateHud();
       checkIfCaught();
     }
@@ -376,15 +497,23 @@
     function scheduleNextZombie() {
       // wait about spawnDelay seconds, but wobble it by up to 20%
       const wobble = 0.8 + Math.random() * 0.4;
+      const nightCycle = activeNightCycle;
       spawnTimer = setTimeout(function () {
-        if (state !== "playing") return;
+        if (state !== "playing" || cycleAt(Date.now()).phase !== "Night" ||
+            Math.floor((Date.now() - roundStartedAt) / 120000) !== nightCycle ||
+            Date.now() - roundStartedAt >= GAME_SECONDS * 1000) return;
         spawnWave();
-        spawnDelay = Math.max(5, spawnDelay - 1);   // each wave comes a second sooner
-        scheduleNextZombie();
+        spawnDelay = Math.max(2.5, spawnDelay - 0.5);
+        if (state === "playing") scheduleNextZombie();
       }, spawnDelay * wobble * 1000);
     }
 
     function moveOneZombie(z) {
+      let target = players[0];
+      for (let person of players) {
+        if (Math.abs(person.x - z.x) + Math.abs(person.y - z.y) <
+            Math.abs(target.x - z.x) + Math.abs(target.y - z.y)) target = person;
+      }
       // the four ways a zombie can shamble
       const choices = [
         { dx: 1,  dy: 0,  weight: 1 },
@@ -395,8 +524,8 @@
 
       for (let c of choices) {
         // zombies like moving towards the player...
-        if (c.dx !== 0 && c.dx === Math.sign(player.x - z.x)) c.weight += 2;
-        if (c.dy !== 0 && c.dy === Math.sign(player.y - z.y)) c.weight += 2;
+        if (c.dx !== 0 && c.dx === Math.sign(target.x - z.x)) c.weight += 2;
+        if (c.dy !== 0 && c.dy === Math.sign(target.y - z.y)) c.weight += 2;
         // ...and they drift down a little
         if (c.dy === -1) c.weight += 0.5;
       }
@@ -421,7 +550,7 @@
       // EVERY block stops them - but blocks pay a price...
       if (blocks.has(spot)) {
         if (blocks.get(spot) === LAVA) {
-          z.lives = 0;            // sizzle! lava melts zombies instantly
+          z.melted = true;        // sizzle! lava melts zombies instantly
           return;                 // (and lava itself is never damaged)
         }
         // the zombie bumps the block and cracks it a little
@@ -437,15 +566,29 @@
 
       if (hasZombieAt(newX, newY)) return;
 
+      zombiePositions.delete(z.x + "," + z.y);
       z.x = newX;
       z.y = newY;
+      zombiePositions.add(spot);
     }
 
     function moveAllZombies() {
       if (state !== "playing") return;
+      if (cycleAt(Date.now()).phase !== "Night") return;
+      coolLava();
       for (let z of zombies) moveOneZombie(z);
-      // carry away the zombies that melted in lava
-      zombies = zombies.filter(function (z) { return z.lives > 0; });
+      // Each melted zombie returns as two, even if the top row is temporarily full.
+      let meltedCount = 0;
+      zombies = zombies.filter(function (z) {
+        if (!z.melted) return true;
+        zombiePositions.delete(z.x + "," + z.y);
+        meltedCount++;
+        return false;
+      });
+      pendingZombieRespawns += meltedCount * 2;
+      while (pendingZombieRespawns > 0 && spawnZombie()) {
+        pendingZombieRespawns--;
+      }
       checkIfCaught();
       updateHud();
     }
@@ -453,32 +596,24 @@
     // ----- GETTING CAUGHT -----
     function checkIfCaught() {
       if (state !== "playing") return;
-      if (!hasZombieAt(player.x, player.y)) return;
-
-      lives = lives - 1;
+      const survivors = players.filter(function (person) { return !hasZombieAt(person.x, person.y); });
+      if (survivors.length === players.length) return;
+      players = survivors;
+      if (!players.includes(player)) {
+        player = players[0] || null;
+      }
+      if (dragging && !players.includes(dragging)) {
+        dragging = null;
+        dragPointerId = null;
+        justDragged = true;
+        setTimeout(function () { justDragged = false; }, 150);
+      }
       updateHud();
-
-      if (lives <= 0) {
+      if (players.length === 0) {
         gameLost();
       } else {
-        setMessage("A zombie got you! 😱");
+        setMessage("A zombie caught a player! 😱");
         setTimeout(function () { if (state === "playing") setMessage(""); }, 2000);
-        respawnPlayer();
-      }
-    }
-
-    function respawnPlayer() {
-      // pop up somewhere empty
-      for (let tries = 0; tries < 200; tries++) {
-        const x = Math.floor(Math.random() * COLS);
-        const y = Math.floor(Math.random() * ROWS);
-        if (blocks.has(x + "," + y) || hasZombieAt(x, y)) continue;
-        player.x = x;
-        player.y = y;
-        // respawning teleports - no sliding across the whole screen
-        player.drawX = x;
-        player.drawY = y;
-        return;
       }
     }
 
@@ -486,6 +621,7 @@
     function gameLost() {
       state = "lost";
       clearTimeout(spawnTimer);
+      clearTimeout(playerSpawnTimer);
       setMessage("The zombies won this time...");
       document.getElementById("restart-btn").style.display = "inline-block";
     }
@@ -493,6 +629,7 @@
     function gameWon() {
       state = "won";
       clearTimeout(spawnTimer);
+      clearTimeout(playerSpawnTimer);
       setMessage("🎉 YOU SURVIVED! 🎉");
       document.getElementById("restart-btn").style.display = "inline-block";
       explodeStars();
@@ -503,20 +640,27 @@
       // a fresh empty world each round - build your fort again!
       blocks.clear();
       blockDamage.clear();
+      lavaExpiry.clear();
       zombies = [];
-      lives = START_LIVES;
+      zombiePositions.clear();
+      pendingZombieRespawns = 0;
       secondsLeft = GAME_SECONDS;
       spawnDelay = FIRST_SPAWN;
       state = "playing";
       stars = [];
-      player.x = Math.min(7, COLS - 1);
-      player.y = 0;
-      player.drawX = player.x;
-      player.drawY = player.y;
+      player = { x: Math.max(0, Math.min(7, COLS - 1)), y: 0,
+                 drawX: Math.max(0, Math.min(7, COLS - 1)), drawY: 0 };
+      players = [player];
+      dragging = null;
+      dragPointerId = null;
+      justDragged = false;
+      roundStartedAt = Date.now();
+      activeNightCycle = -1;
       setMessage("");
       document.getElementById("restart-btn").style.display = "none";
       updateHud();
-      scheduleNextZombie();
+      updateDayNight();
+      scheduleNextPlayer();
     }
     document.getElementById("restart-btn").addEventListener("click", restartGame);
 
@@ -581,12 +725,12 @@
     // ----- THE CLOCK -----
     setInterval(function () {
       if (state !== "playing") return;
-      secondsLeft = secondsLeft - 1;
+      secondsLeft = Math.max(0, GAME_SECONDS - Math.floor((Date.now() - roundStartedAt) / 1000));
       updateHud();
       if (secondsLeft <= 0) gameWon();
     }, 1000);
 
-    // ----- ONE MOVE (shared by keyboard, drag and the arrow pad) -----
+    // ----- ONE KEYBOARD MOVE -----
     // dx/dy point at the square next to the player.
     // build = true means build/break there instead of walking.
     function doAction(dx, dy, build) {
@@ -599,8 +743,10 @@
       if (newX < 0 || newX >= COLS || newY < 0 || newY >= ROWS) return;
 
       const spot = newX + "," + newY;
+      if (playerAt(newX, newY)) return;
 
       if (build) {
+        if (hasZombieAt(newX, newY)) return;
         buildOrBreak(spot);
       } else {
         // walk (but not through blocks - even lava
@@ -620,10 +766,6 @@
 
       if (key === "b" || key === "B") bHeld = true;
 
-      // number keys 1-9 and 0 pick a block type
-      const numbers = "1234567890";
-      if (numbers.includes(key)) pickBlock(numbers.indexOf(key));
-
       // which way is the arrow pointing?
       // remember: y counts UP from the bottom, so ArrowUp means y + 1
       let dx = 0;
@@ -642,25 +784,6 @@
       if (event.key === "b" || event.key === "B") bHeld = false;
     });
 
-    // ----- THE ARROW PAD (for tablets and phones) -----
-    let padBuild = false;         // is the 🧱 build toggle switched on?
-
-    document.getElementById("pad-build").addEventListener("click", function () {
-      padBuild = !padBuild;
-      this.classList.toggle("picked", padBuild);
-    });
-
-    function wirePadButton(id, dx, dy) {
-      document.getElementById(id).addEventListener("pointerdown", function (event) {
-        event.preventDefault();   // taps shouldn't zoom or select text
-        doAction(dx, dy, padBuild);
-      });
-    }
-    wirePadButton("pad-up", 0, 1);
-    wirePadButton("pad-down", 0, -1);
-    wirePadButton("pad-left", -1, 0);
-    wirePadButton("pad-right", 1, 0);
-
     // ----- CLICKING AND DRAGGING -----
     // which square is the mouse or finger on?
     function cellFromEvent(event) {
@@ -671,14 +794,19 @@
       };
     }
 
-    // grab the player and pull them around!
-    let dragging = false;
+    // Grab any player and pull them around.
+    let dragging = null;
+    let dragPointerId = null;
     let justDragged = false;      // so letting go doesn't also build a block
 
     canvas.addEventListener("pointerdown", function (event) {
+      if (state !== "playing") return;
       const cell = cellFromEvent(event);
-      if (cell.x === player.x && cell.y === player.y) {
-        dragging = true;
+      const person = playerAt(cell.x, cell.y);
+      if (person && dragging === null) {
+        player = person;
+        dragging = person;
+        dragPointerId = event.pointerId;
         // keep following the finger even if it slips off the canvas
         if (canvas.hasPointerCapture && event.pointerId >= 0) {
           try { canvas.setPointerCapture(event.pointerId); } catch (e) { /* fine without it */ }
@@ -687,27 +815,30 @@
     });
 
     canvas.addEventListener("pointermove", function (event) {
-      if (!dragging || state !== "playing") return;
+      if (!dragging || event.pointerId !== dragPointerId || state !== "playing") return;
       const cell = cellFromEvent(event);
-      stepTowards(cell.x, cell.y);
+      stepTowards(dragging, cell.x, cell.y);
     });
 
-    canvas.addEventListener("pointerup", function () {
-      if (!dragging) return;
-      dragging = false;
+    function finishDrag(event) {
+      if (!dragging || event.pointerId !== dragPointerId) return;
+      dragging = null;
+      dragPointerId = null;
       justDragged = true;
       setTimeout(function () { justDragged = false; }, 150);
-    });
+    }
+    canvas.addEventListener("pointerup", finishDrag);
+    canvas.addEventListener("pointercancel", finishDrag);
 
     // take ONE step towards where the finger is - walls still count!
-    function stepTowards(tx, ty) {
-      if (tx === player.x && ty === player.y) return;
-      const dx = Math.sign(tx - player.x);
-      const dy = Math.sign(ty - player.y);
+    function stepTowards(person, tx, ty) {
+      if (tx === person.x && ty === person.y) return;
+      const dx = Math.sign(tx - person.x);
+      const dy = Math.sign(ty - person.y);
 
       // try the longer direction first, then the other one
       let tryOrder;
-      if (Math.abs(tx - player.x) >= Math.abs(ty - player.y)) {
+      if (Math.abs(tx - person.x) >= Math.abs(ty - person.y)) {
         tryOrder = [[dx, 0], [0, dy]];
       } else {
         tryOrder = [[0, dy], [dx, 0]];
@@ -715,12 +846,12 @@
 
       for (let [mx, my] of tryOrder) {
         if (mx === 0 && my === 0) continue;
-        const nx = player.x + mx;
-        const ny = player.y + my;
+        const nx = person.x + mx;
+        const ny = person.y + my;
         if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
-        if (blocks.has(nx + "," + ny)) continue;
-        player.x = nx;
-        player.y = ny;
+        if (blocks.has(nx + "," + ny) || playerAt(nx, ny)) continue;
+        person.x = nx;
+        person.y = ny;
         checkIfCaught();
         return;
       }
@@ -736,67 +867,36 @@
 
       // ignore clicks outside the world or on the player
       if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return;
-      if (x === player.x && y === player.y) return;
+      if (playerAt(x, y)) return;
 
-      // did we click a zombie? bop it!
-      for (let z of zombies) {
-        if (z.x === x && z.y === y) {
-          z.lives = z.lives - 1;
-          if (z.lives <= 0) {
-            zombies = zombies.filter(function (other) { return other.lives > 0; });
-            setMessage("Zombie bopped! 💥");
-            setTimeout(function () { if (state === "playing") setMessage(""); }, 1500);
-          }
-          updateHud();
-          return;            // clicking a zombie never builds a block
-        }
-      }
+      // A zombie's square cannot be used for building.
+      if (hasZombieAt(x, y)) return;
 
       buildOrBreak(x + "," + y);
     });
 
-    // ----- PICKING YOUR CHARACTER -----
-    for (let button of document.querySelectorAll(".emoji-button")) {
-      button.addEventListener("click", function () {
-        document.querySelector(".emoji-button.picked").classList.remove("picked");
-        button.classList.add("picked");
-        player.emoji = button.textContent;
-      });
+    // ----- CYCLING BLOCK TYPES -----
+    const blockCycle = document.getElementById("block-cycle");
+    function showCurrentBlock() {
+      blockCycle.textContent = "Block: " + BLOCK_TYPES[currentBlock].name + " (tap to change)";
+      blockCycle.style.background = BLOCK_TYPES[currentBlock].color;
     }
-
-    // ----- PICKING A BLOCK TYPE -----
-    const hotbar = document.getElementById("hotbar");
-    for (let i = 0; i < BLOCK_TYPES.length; i++) {
-      const button = document.createElement("button");
-      button.className = "block-button";
-      button.style.background = BLOCK_TYPES[i].color;
-      button.textContent = (i + 1) % 10;   // show the key: 1, 2, ... 9, 0
-      button.title = BLOCK_TYPES[i].name;
-      button.addEventListener("click", function () { pickBlock(i); });
-      hotbar.appendChild(button);
-    }
-
-    function pickBlock(i) {
-      currentBlock = i;
-      const buttons = document.querySelectorAll(".block-button");
-      for (let j = 0; j < buttons.length; j++) {
-        if (j === i) {
-          buttons[j].classList.add("picked");
-        } else {
-          buttons[j].classList.remove("picked");
-        }
-      }
-    }
+    blockCycle.addEventListener("click", function () {
+      const next = (BUILDABLE_BLOCKS.indexOf(currentBlock) + 1) % BUILDABLE_BLOCKS.length;
+      currentBlock = BUILDABLE_BLOCKS[next];
+      showCurrentBlock();
+    });
 
     // ----- ZOMBIE HEARTBEAT -----
     setInterval(moveAllZombies, ZOMBIE_STEP_MS);
 
     // get everything ready!
-    pickBlock(0);
+    showCurrentBlock();
     updateHud();
     fillWindow();
-    scheduleNextZombie();
-    gameFrame();              // start the smooth drawing loop
+    updateDayNight();
+    scheduleNextPlayer();
+    requestAnimationFrame(gameFrame);
   </script>
 
 </body>

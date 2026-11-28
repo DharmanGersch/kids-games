@@ -19,6 +19,17 @@
       padding: 5px;
     }
 
+    .home-button {
+      float: left;
+      margin-right: 8px;
+      padding: 6px 10px;
+      border: 2px solid #555;
+      border-radius: 8px;
+      background: white;
+      color: black;
+      text-decoration: none;
+    }
+
     /* The row that shows lives, the clock and messages */
     #hud {
       font-size: 18px;
@@ -80,41 +91,14 @@
       touch-action: none;   /* fingers control the game, not the page */
     }
 
-    /* The on-screen arrow pad (great for tablets and phones) */
-    #dpad {
-      position: fixed;
-      right: 15px;
-      bottom: 15px;
-      display: grid;
-      grid-template-columns: 52px 52px 52px;
-      grid-template-rows: 52px 52px 52px;
-      gap: 4px;
-      opacity: 0.85;
-    }
-
-    #dpad button {
-      font-size: 26px;
-      border: 2px solid #555;
-      border-radius: 10px;
-      background: white;
-      cursor: pointer;
-      touch-action: manipulation;   /* no double-tap zoom on the buttons */
-      user-select: none;
-    }
-
-    /* the build toggle glows orange when it's on */
-    #pad-build.picked {
-      border: 3px solid orange;
-      box-shadow: 0 0 6px orange;
-      background: #FFF3C4;
-    }
   </style>
 </head>
 <body>
 
   <div id="top-bar">
+    <a class="home-button" href="../../index.html">🏠 Home</a>
     <b>Zombie Defense</b> &mdash;
-    drag or arrows = walk &nbsp;|&nbsp; B + arrow (or 🧱 + pad) = build or break &nbsp;|&nbsp; 1 to 0 = pick a block &nbsp;|&nbsp; tap a zombie to bop it!
+    drag or arrows = walk &nbsp;|&nbsp; B + arrow or tap a square = build or break &nbsp;|&nbsp; 1 to 0 = pick a block &nbsp;|&nbsp; tap a zombie to bop it!
     <br>
     Character:
     <button class="emoji-button picked">🙂</button>
@@ -135,19 +119,6 @@
   </div>
 
   <canvas id="game"></canvas>
-
-  <!-- on-screen arrows, laid out like a plus sign -->
-  <div id="dpad">
-    <span></span>
-    <button id="pad-up">⬆️</button>
-    <span></span>
-    <button id="pad-left">⬅️</button>
-    <button id="pad-build" title="Build mode">🧱</button>
-    <button id="pad-right">➡️</button>
-    <span></span>
-    <button id="pad-down">⬇️</button>
-    <span></span>
-  </div>
 
   <script>
     // ----- SETTINGS -----
@@ -585,7 +556,7 @@
       if (secondsLeft <= 0) gameWon();
     }, 1000);
 
-    // ----- ONE MOVE (shared by keyboard, drag and the arrow pad) -----
+    // ----- ONE KEYBOARD MOVE -----
     // dx/dy point at the square next to the player.
     // build = true means build/break there instead of walking.
     function doAction(dx, dy, build) {
@@ -640,25 +611,6 @@
     document.addEventListener("keyup", function (event) {
       if (event.key === "b" || event.key === "B") bHeld = false;
     });
-
-    // ----- THE ARROW PAD (for tablets and phones) -----
-    let padBuild = false;         // is the 🧱 build toggle switched on?
-
-    document.getElementById("pad-build").addEventListener("click", function () {
-      padBuild = !padBuild;
-      this.classList.toggle("picked", padBuild);
-    });
-
-    function wirePadButton(id, dx, dy) {
-      document.getElementById(id).addEventListener("pointerdown", function (event) {
-        event.preventDefault();   // taps shouldn't zoom or select text
-        doAction(dx, dy, padBuild);
-      });
-    }
-    wirePadButton("pad-up", 0, 1);
-    wirePadButton("pad-down", 0, -1);
-    wirePadButton("pad-left", -1, 0);
-    wirePadButton("pad-right", 1, 0);
 
     // ----- CLICKING AND DRAGGING -----
     // which square is the mouse or finger on?
