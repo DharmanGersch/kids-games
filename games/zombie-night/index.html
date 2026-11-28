@@ -79,7 +79,7 @@
   <div id="top-bar">
     <a class="home-button" href="../../index.html">🏠 Home</a>
     <b>Zombie Night</b> &mdash;
-    drag a player to move &nbsp;|&nbsp; arrows move the selected player &nbsp;|&nbsp; B + arrow or tap a square = build or break &nbsp;|&nbsp; zombies sleep outside night &nbsp;|&nbsp; lava melts zombies, but each returns as two!
+    drag a player to move &nbsp;|&nbsp; arrows move the selected player &nbsp;|&nbsp; drag empty squares to draw blocks, drag blocks to erase &nbsp;|&nbsp; tap a square or B + arrow = build or break &nbsp;|&nbsp; zombies sleep outside night &nbsp;|&nbsp; lava melts zombies, but each returns as two!
     <br>
     <button id="block-cycle" type="button" aria-label="Cycle block type"></button>
     <div id="hud">
@@ -372,16 +372,21 @@
     }
 
     // ----- BUILDING OR BREAKING ONE SPOT -----
+    function placeBlock(spot, blockType) {
+      blocks.set(spot, blockType);
+      if (blockType === LAVA) lavaExpiry.set(spot, Date.now() + LAVA_SECONDS * 1000);
+      blockDamage.delete(spot);
+    }
+
     function buildOrBreak(spot) {
       coolLava();
       if (blocks.has(spot)) {
         blocks.delete(spot);      // already a block there? break it
         lavaExpiry.delete(spot);
+        blockDamage.delete(spot);
       } else {
-        blocks.set(spot, currentBlock);
-        if (currentBlock === LAVA) lavaExpiry.set(spot, Date.now() + LAVA_SECONDS * 1000);
+        placeBlock(spot, currentBlock);
       }
-      blockDamage.delete(spot);   // new or gone - either way, no cracks
     }
 
     function coolLava() {
@@ -653,6 +658,7 @@
       players = [player];
       dragging = null;
       dragPointerId = null;
+      drawing = null;
       justDragged = false;
       roundStartedAt = Date.now();
       activeNightCycle = -1;
@@ -789,43 +795,99 @@
     function cellFromEvent(event) {
       const rect = canvas.getBoundingClientRect();
       return {
-        x: Math.floor((event.clientX - rect.left) / SIZE),
-        y: Math.floor((canvas.height - (event.clientY - rect.top)) / SIZE)
+        x: Math.max(-1, Math.min(COLS, Math.floor((event.clientX - rect.left) / SIZE))),
+        y: Math.max(-1, Math.min(ROWS, Math.floor((canvas.height - (event.clientY - rect.top)) / SIZE)))
       };
     }
 
     // Grab any player and pull them around.
     let dragging = null;
     let dragPointerId = null;
+    let drawing = null;
     let justDragged = false;      // so letting go doesn't also build a block
 
     canvas.addEventListener("pointerdown", function (event) {
-      if (state !== "playing") return;
+      if (state !== "playing" || dragging || drawing) return;
       const cell = cellFromEvent(event);
       const person = playerAt(cell.x, cell.y);
-      if (person && dragging === null) {
+      const spot = cell.x + "," + cell.y;
+      if (person) {
         player = person;
         dragging = person;
         dragPointerId = event.pointerId;
-        // keep following the finger even if it slips off the canvas
-        if (canvas.hasPointerCapture && event.pointerId >= 0) {
-          try { canvas.setPointerCapture(event.pointerId); } catch (e) { /* fine without it */ }
-        }
+      } else if (cell.x >= 0 && cell.x < COLS && cell.y >= 0 && cell.y < ROWS &&
+                 !hasZombieAt(cell.x, cell.y)) {
+        drawing = { pointerId: event.pointerId, start: cell, last: cell, moved: false,
+                    blockType: currentBlock, erase: blocks.has(spot) };
+      } else {
+        return;
+      }
+      if (canvas.setPointerCapture && event.pointerId >= 0) {
+        try { canvas.setPointerCapture(event.pointerId); } catch (e) { console.warn("Pointer capture failed:", e); }
       }
     });
 
     canvas.addEventListener("pointermove", function (event) {
-      if (!dragging || event.pointerId !== dragPointerId || state !== "playing") return;
+      if (state !== "playing") return;
       const cell = cellFromEvent(event);
-      stepTowards(dragging, cell.x, cell.y);
+      if (dragging && event.pointerId === dragPointerId) {
+        stepTowards(dragging, cell.x, cell.y);
+      } else if (drawing && event.pointerId === drawing.pointerId) {
+        if (cell.x !== drawing.start.x || cell.y !== drawing.start.y) drawing.moved = true;
+        if (drawing.moved) {
+          drawBlockLine(drawing.last, cell, drawing);
+          drawing.last = cell;
+        }
+      }
     });
 
+    function drawBlockLine(from, to, stroke) {
+      coolLava();
+      coolLava();
+      let x = from.x;
+      let y = from.y;
+      const dx = Math.abs(to.x - x);
+      const dy = Math.abs(to.y - y);
+      const stepX = x < to.x ? 1 : -1;
+      const stepY = y < to.y ? 1 : -1;
+      let error = dx - dy;
+      while (true) {
+        const spot = x + "," + y;
+        if (x >= 0 && x < COLS && y >= 0 && y < ROWS) {
+          if (stroke.erase) {
+            if (blocks.has(spot)) {
+              blocks.delete(spot);
+              lavaExpiry.delete(spot);
+              blockDamage.delete(spot);
+            }
+          } else if (!blocks.has(spot) && !playerAt(x, y) && !hasZombieAt(x, y)) {
+            placeBlock(spot, stroke.blockType);
+          }
+        }
+        if (x === to.x && y === to.y) break;
+        const twiceError = error * 2;
+        if (twiceError > -dy) { error -= dy; x += stepX; }
+        if (twiceError < dx) { error += dx; y += stepY; }
+      }
+    }
+
     function finishDrag(event) {
-      if (!dragging || event.pointerId !== dragPointerId) return;
-      dragging = null;
-      dragPointerId = null;
-      justDragged = true;
-      setTimeout(function () { justDragged = false; }, 150);
+      if (dragging && event.pointerId === dragPointerId) {
+        dragging = null;
+        dragPointerId = null;
+        justDragged = true;
+      } else if (drawing && event.pointerId === drawing.pointerId) {
+        if (event.type === "pointerup" && state === "playing") {
+          const cell = cellFromEvent(event);
+          if (cell.x !== drawing.start.x || cell.y !== drawing.start.y) drawing.moved = true;
+          if (drawing.moved) drawBlockLine(drawing.last, cell, drawing);
+        }
+        justDragged = drawing.moved;
+        drawing = null;
+      } else {
+        return;
+      }
+      if (justDragged) setTimeout(function () { justDragged = false; }, 150);
     }
     canvas.addEventListener("pointerup", finishDrag);
     canvas.addEventListener("pointercancel", finishDrag);
