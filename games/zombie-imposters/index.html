@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Zombie Imposters</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      font-family: sans-serif;
+      background: #000;
+      color: #222;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    canvas#game { position: absolute; top: 0; left: 0; display: block; touch-action: none; }
+
+    /* ----- floating bits ----- */
+    #burger {
+      position: fixed; top: 8px; left: 8px; z-index: 30;
+      width: 46px; height: 46px; font-size: 26px; line-height: 1;
+      border: 2px solid #555; border-radius: 10px; background: rgba(255,255,255,0.92);
+      cursor: pointer;
+    }
+    #status {
+      position: fixed; top: 8px; right: 8px; z-index: 10;
+      padding: 6px 10px; border-radius: 10px; background: rgba(0,0,0,0.55);
+      color: white; font-size: 16px; font-weight: bold; pointer-events: none;
+    }
+    #toast {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 10;
+      padding: 6px 14px; border-radius: 10px; background: rgba(0,0,0,0.7);
+      color: #ffd54f; font-weight: bold; pointer-events: none; display: none; text-align: center;
+    }
+    #end-box {
+      position: fixed; top: 55%; left: 50%; transform: translateX(-50%); z-index: 10; display: none;
+    }
+    #end-box button { font-size: 22px; padding: 8px 20px; }
+    #minimap {
+      position: fixed; right: 8px; bottom: 8px; z-index: 10;
+      width: min(400px, 36vw); height: auto; image-rendering: pixelated;
+      border: 2px solid rgba(255,255,255,0.8); border-radius: 4px; background: #000;
+      touch-action: none; opacity: 0.92;
+    }
+
+    /* ----- the burger menu ----- */
+    #panel {
+      position: fixed; top: 0; left: 0; bottom: 0; z-index: 20;
+      width: min(340px, 88vw); box-sizing: border-box;
+      background: rgba(250,250,250,0.97); border-right: 2px solid #555;
+      transform: translateX(-102%); transition: transform 0.2s;
+      overflow-y: auto; padding: 8px 12px 20px; -webkit-overflow-scrolling: touch;
+    }
+    #panel.open { transform: translateX(0); }
+    #panel header { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 6px; }
+    #panel h3 { margin: 14px 0 6px; font-size: 15px; color: #555; }
+    .btn {
+      font: inherit; font-size: 15px; padding: 8px 10px; min-height: 40px;
+      border: 2px solid #555; border-radius: 8px; background: white; color: black;
+      text-decoration: none; cursor: pointer; display: inline-flex; align-items: center;
+      justify-content: center; box-sizing: border-box;
+    }
+    .btn.on { background: #ffd54f; border-color: #b8860b; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .row .btn { flex: 1; }
+    #panel header .btn { flex: none; min-width: 44px; }
+    #inventory { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .brick {
+      border: 3px solid #666; border-radius: 8px; padding: 8px 2px; cursor: pointer;
+      color: white; font-weight: bold; text-shadow: 0 0 3px black; font-size: 14px; text-align: center;
+    }
+    .brick.sel { border-color: #ffb300; box-shadow: 0 0 0 3px #ffb300; }
+    .brick.empty { opacity: 0.45; }
+    input[type=range] { width: 100%; }
+    .slider-row { margin: 8px 0; font-size: 14px; }
+    .slider-row label { display: flex; justify-content: space-between; }
+    #diff-label { font-size: 14px; margin-top: 2px; }
+    details { margin-top: 12px; font-size: 14px; }
+    details summary { cursor: pointer; font-weight: bold; }
+    details ul { padding-left: 18px; margin: 6px 0; }
+    #settings-view[hidden], #main-view[hidden] { display: none; }
+    #gen-note { font-size: 12px; color: #666; margin-top: 6px; word-break: break-all; }
+  </style>
+</head>
+<body>
+
+  <canvas id="game"></canvas>
+  <canvas id="minimap"></canvas>
+
+  <button id="burger" type="button" aria-label="Menu">☰</button>
+  <div id="status">…</div>
+  <div id="toast"></div>
+  <div id="end-box"><button id="restart-btn" class="btn" type="button">Play again!</button></div>
+
+  <aside id="panel">
+    <header>
+      <button id="pin" class="btn" type="button" title="Keep menu open">📌</button>
+      <button id="cog" class="btn" type="button" title="World settings">⚙️</button>
+      <button id="close" class="btn" type="button" title="Close">✕</button>
+    </header>
+
+    <div id="main-view">
+      <div class="row">
+        <a class="btn" href="../../index.html">🏠 Home</a>
+        <button id="pause-btn" class="btn" type="button">⏸️ Pause</button>
+        <button id="new-btn" class="btn" type="button">🔄 New world</button>
+      </div>
+
+      <h3>😈 Difficulty</h3>
+      <input id="difficulty" type="range" min="0" max="11" step="1" value="4">
+      <div id="diff-label"></div>
+
+      <h3>🧱 Bricks (tap to choose)</h3>
+      <div id="inventory"></div>
+
+      <h3>🎭 Imposter</h3>
+      <button id="disguise-btn" class="btn" type="button" style="width:100%">Disguise as zombie</button>
+
+      <h3>🔍 View</h3>
+      <div class="row">
+        <button id="zoom-out" class="btn" type="button">➖</button>
+        <button id="zoom-in" class="btn" type="button">➕</button>
+        <button id="center-btn" class="btn" type="button">🎯 Find me</button>
+        <button id="map-btn" class="btn on" type="button">🗺️ Map</button>
+      </div>
+
+      <details>
+        <summary>❓ Help</summary>
+        <ul>
+          <li>Drag a player to move. Arrow keys move the selected player.</li>
+          <li>Tap a block to mine it (you get a brick). Tap empty space to build with the chosen brick. Drag to draw or erase lines. B + arrow builds or mines.</li>
+          <li>🎭 Disguised players look like zombies with a yellow glow. Zombies stop chasing and wander away when you are close. Careful: bumping into one still catches you!</li>
+          <li>Zombies fall from the sky. Lava melts zombies, but each returns as two. Zombie-broken bricks go back to your bricks.</li>
+          <li>Pinch (or mouse wheel) to zoom. Two fingers, right-drag or the map to move around.</li>
+          <li>Keys: P pause, D disguise, M menu.</li>
+        </ul>
+      </details>
+    </div>
+
+    <div id="settings-view" hidden>
+      <div class="row"><button id="back-btn" class="btn" type="button">⬅ Back</button></div>
+      <h3>⚙️ World pattern settings</h3>
+      <div id="param-sliders"></div>
+      <div class="row">
+        <button id="regen-btn" class="btn" type="button">🌍 Make world</button>
+        <button id="save-defaults" class="btn" type="button">💾 Save as my defaults</button>
+        <button id="reset-defaults" class="btn" type="button">↩️ Built-in</button>
+        <button id="copy-defaults" class="btn" type="button">📋 Copy JSON</button>
+      </div>
+      <div id="gen-note"></div>
+    </div>
+  </aside>
+
+  <script>
+    // ----- SETTINGS -----
+    const W = 100;                // world width in cells
+    const H = 80;                 // world height in cells (y = 0 is the TOP)
+    const SURFACE = 7;            // the grass row; sky is above it
+    const CAVE_TOP = SURFACE + 5; // caves begin below the dirt layer
+    const LAVA_START = H - 14;    // lava creeps in from here...
+    const LAVA_FULL = H - 6;      // ...and below this it is only lava
+    const GAME_SECONDS = 5 * 60;
+    const FIRST_SPAWN = 15;
+    const LAVA_SECONDS = 10;      // lava you place cools to stone after this
+    const SLIDE_SPEED = 0.25;
+    const MIN_EMPTY_FRACTION = 0.25;
+    const MINI_PX = 4;            // pixels per cell on the mini map
+
+    // ----- THE BLOCK TYPES -----
+    const EMPTY = 0, DIRT = 1, GRASS = 2, SAND = 3, STONE = 4, WATER = 5, LAVA = 6;
+    const BLOCK_TYPES = [
+      null,
+      { name: "Dirt",  color: [139, 90, 43],   hits: 0.5 },
+      { name: "Grass", color: [76, 175, 80],   hits: 0.5 },
+      { name: "Sand",  color: [230, 208, 138], hits: 0.25 },
+      { name: "Stone", color: [158, 158, 158], hits: 1 },
+      { name: "Water", color: [79, 195, 247],  hits: 0.25 },
+      { name: "Lava",  color: [255, 87, 34],   hits: 1 }
+    ];
+    const BRICK_ORDER = [DIRT, GRASS, SAND, STONE, WATER, LAVA];
+    const START_BRICKS = 10;
+
+    // ----- TERRAIN SETTINGS (can be tuned in the ⚙️ menu) -----
+    const PARAM_DEFS = [
+      { key: "caveFrac",        label: "Cave amount",           min: 0.15, max: 0.7, step: 0.01 },
+      { key: "feed",            label: "Bubble feed (RD f)",    min: 0.02, max: 0.07, step: 0.001 },
+      { key: "kill",            label: "Bubble kill (RD k)",    min: 0.05, max: 0.07, step: 0.001 },
+      { key: "steps",           label: "Pattern steps",         min: 300,  max: 4000, step: 100 },
+      { key: "strataThickness", label: "Strata thickness",      min: 2,    max: 12,  step: 1 },
+      { key: "strataWarp",      label: "Strata waviness",       min: 0,    max: 10,  step: 0.5 },
+      { key: "mazeChance",      label: "Maze chance",           min: 0,    max: 1,   step: 0.05 },
+      { key: "sandAmount",      label: "Sand",                  min: 0,    max: 1,   step: 0.05 },
+      { key: "waterAmount",     label: "Water pools",           min: 0,    max: 1,   step: 0.05 },
+      { key: "lavaAmount",      label: "Lava pockets",          min: 0,    max: 1,   step: 0.05 },
+      { key: "seed",            label: "Seed (0 = random)",     min: 0,    max: 9999, step: 1 }
+    ];
+    const BUILTIN_PARAMS = {
+      caveFrac: 0.42, feed: 0.037, kill: 0.065, steps: 1800,
+      strataThickness: 5, strataWarp: 4, mazeChance: 0.5,
+      sandAmount: 0.3, waterAmount: 0.35, lavaAmount: 0.3, seed: 0
+    };
+    const PARAMS_KEY = "zombie-imposters-terrain-defaults";
+    function loadParams() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(PARAMS_KEY));
+        if (saved) return Object.assign({}, BUILTIN_PARAMS, saved);
+      } catch (e) { /* no saved settings */ }
+      return Object.assign({}, BUILTIN_PARAMS);
+    }
+    let params = loadParams();
+
+    // ----- TERRAIN GENERATION -----
+    // 1. Gray-Scott reaction-diffusion makes bubble-like caves.
+    // 2. Wavy noise-warped layers make the rock strata.
+    // 3. Some stone areas become recursive-backtracker mazes.
+    // 4. Noise decides where water, lava and sand pockets go.
+    // 5. Near the bottom, lava takes over.
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function makeNoise(rng) {
+      const perm = [];
+      for (let i = 0; i < 256; i++) perm.push(i);
+      for (let i = 255; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const t = perm[i]; perm[i] = perm[j]; perm[j] = t;
+      }
+      const vals = new Float32Array(256);
+      for (let i = 0; i < 256; i++) vals[i] = rng();
+      const corner = function (ix, iy) { return vals[perm[(perm[ix & 255] + iy) & 255]]; };
+      const smooth = function (t) { return t * t * (3 - 2 * t); };
+      function valueNoise(x, y) {
+        const ix = Math.floor(x), iy = Math.floor(y);
+        const fx = smooth(x - ix), fy = smooth(y - iy);
+        const a = corner(ix, iy) + (corner(ix + 1, iy) - corner(ix, iy)) * fx;
+        const b = corner(ix, iy + 1) + (corner(ix + 1, iy + 1) - corner(ix, iy + 1)) * fx;
+        return a + (b - a) * fy;
+      }
+      return function fbm(x, y) {
+        return (valueNoise(x, y) + 0.5 * valueNoise(x * 2.1 + 5, y * 2.1 + 9) +
+                0.25 * valueNoise(x * 4.3 + 11, y * 4.3 + 3)) / 1.75;
+      };
+    }
+
+    function reactionDiffusion(rng, feed, kill, steps) {
+      const N = W * H;
+      let U = new Float32Array(N).fill(1), V = new Float32Array(N);
+      let U2 = new Float32Array(N), V2 = new Float32Array(N);
+      const seeds = Math.round(N / 45);
+      for (let s = 0; s < seeds; s++) {
+        const cx = Math.floor(rng() * W), cy = Math.floor(rng() * H);
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const i = ((cy + dy + H) % H) * W + ((cx + dx + W) % W);
+            U[i] = 0.5; V[i] = 0.25 + rng() * 0.05;
+          }
+        }
+      }
+      const xm = new Int32Array(W), xp = new Int32Array(W);
+      for (let x = 0; x < W; x++) { xm[x] = (x + W - 1) % W; xp[x] = (x + 1) % W; }
+      const Du = 1.0, Dv = 0.5;
+      for (let step = 0; step < steps; step++) {
+        for (let y = 0; y < H; y++) {
+          const up = ((y + H - 1) % H) * W, mid = y * W, dn = ((y + 1) % H) * W;
+          for (let x = 0; x < W; x++) {
+            const l = xm[x], r = xp[x], i = mid + x;
+            const u = U[i], v = V[i];
+            const lapU = 0.2 * (U[mid + l] + U[mid + r] + U[up + x] + U[dn + x]) +
+                         0.05 * (U[up + l] + U[up + r] + U[dn + l] + U[dn + r]) - u;
+            const lapV = 0.2 * (V[mid + l] + V[mid + r] + V[up + x] + V[dn + x]) +
+                         0.05 * (V[up + l] + V[up + r] + V[dn + l] + V[dn + r]) - v;
+            const uvv = u * v * v;
+            U2[i] = u + Du * lapU - uvv + feed * (1 - u);
+            V2[i] = v + Dv * lapV + uvv - (kill + feed) * v;
+          }
+        }
+        let t = U; U = U2; U2 = t;
+        t = V; V = V2; V2 = t;
+      }
+      return V;
+    }
+
+    function carveMaze(grid, rng, x0, y0, w, h) {
+      // w and h are odd; passages sit on odd offsets
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) grid[y * W + x] = STONE;
+      const cols = (w - 1) / 2, rows = (h - 1) / 2;
+      const seen = new Uint8Array(cols * rows);
+      const stack = [[0, 0]];
+      seen[0] = 1;
+      grid[(y0 + 1) * W + x0 + 1] = EMPTY;
+      while (stack.length) {
+        const [cx, cy] = stack[stack.length - 1];
+        const options = [];
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+          const nx = cx + d[0], ny = cy + d[1];
+          if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && !seen[ny * cols + nx]) options.push(d);
+        });
+        if (!options.length) { stack.pop(); continue; }
+        const d = options[Math.floor(rng() * options.length)];
+        const nx = cx + d[0], ny = cy + d[1];
+        seen[ny * cols + nx] = 1;
+        grid[(y0 + 1 + cy * 2 + d[1]) * W + x0 + 1 + cx * 2 + d[0]] = EMPTY;
+        grid[(y0 + 1 + ny * 2) * W + x0 + 1 + nx * 2] = EMPTY;
+        stack.push([nx, ny]);
+      }
+      // doors on the left and right edges
+      grid[(y0 + 1 + 2 * Math.floor(rng() * rows)) * W + x0] = EMPTY;
+      grid[(y0 + 1 + 2 * Math.floor(rng() * rows)) * W + x0 + w - 1] = EMPTY;
+    }
+
+    function countEmptyUnderground(grid) {
+      let n = 0;
+      for (let y = SURFACE + 1; y < H; y++) for (let x = 0; x < W; x++) if (grid[y * W + x] === EMPTY) n++;
+      return n;
+    }
+
+    function buildTerrain(p, rng, rd, noise, caveFrac) {
+      const grid = new Uint8Array(W * H);
+      const fieldAt = new Float32Array(W * H);
+      const sorted = [];
+      for (let y = CAVE_TOP; y < LAVA_START; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = y * W + x;
+          fieldAt[i] = rd[i] + 0.04 * (noise(x * 0.12, y * 0.12 + 40) - 0.5);
+          sorted.push(fieldAt[i]);
+        }
+      }
+      sorted.sort(function (a, b) { return a - b; });
+      const threshold = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * (1 - caveFrac)))];
+
+      // strata: wavy bands of dirt, sand and stone
+      const bands = [];
+      for (let b = 0; b < 80; b++) {
+        const r = rng();
+        const upper = Math.max(0, 1 - b / 14);
+        if (r < p.sandAmount * 0.35) bands.push(SAND);
+        else if (r < 0.2 + upper * 0.4) bands.push(DIRT);
+        else bands.push(STONE);
+      }
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = y * W + x;
+          if (y < SURFACE) continue;
+          if (y === SURFACE) { grid[i] = GRASS; continue; }
+          if (y < CAVE_TOP) { grid[i] = DIRT; continue; }
+          const warp = (noise(x * 0.04, y * 0.09 + 100) - 0.5) * 2 * p.strataWarp;
+          const b = Math.max(0, Math.min(79, Math.floor((y - CAVE_TOP + warp) / p.strataThickness)));
+          grid[i] = bands[b];
+          if (y < LAVA_START && fieldAt[i] >= threshold) grid[i] = EMPTY;
+        }
+      }
+
+      // mazes carved into the rock
+      const mazes = Math.round(p.mazeChance * 3 + rng() * p.mazeChance);
+      for (let m = 0; m < mazes; m++) {
+        const w = 2 * (6 + Math.floor(rng() * 5)) + 1, h = 2 * (4 + Math.floor(rng() * 4)) + 1;
+        const x0 = 2 + Math.floor(rng() * (W - w - 4));
+        const y0 = CAVE_TOP + 1 + Math.floor(rng() * (LAVA_START - CAVE_TOP - h - 2));
+        carveMaze(grid, rng, x0, y0, w, h);
+      }
+
+      // water, lava and sand pockets
+      for (let y = CAVE_TOP; y < LAVA_START; y++) {
+        const depth = (y - CAVE_TOP) / (LAVA_START - CAVE_TOP);
+        for (let x = 0; x < W; x++) {
+          const i = y * W + x;
+          const wn = noise(x * 0.09 + 200, y * 0.09), ln = noise(x * 0.11 + 300, y * 0.11 + 50);
+          const sn = noise(x * 0.1 + 400, y * 0.1 + 80);
+          if (grid[i] === EMPTY) {
+            if (wn < p.waterAmount * 0.75) grid[i] = WATER;
+            else if (ln < p.lavaAmount * 0.6 * depth * depth * 2) grid[i] = LAVA;
+          } else if (sn < p.sandAmount * 0.3) {
+            grid[i] = SAND;
+          }
+        }
+      }
+
+      // deep down it is only lava
+      for (let y = LAVA_START; y < H; y++) {
+        const chance = y >= LAVA_FULL ? 1 : (y - LAVA_START) / (LAVA_FULL - LAVA_START);
+        for (let x = 0; x < W; x++) {
+          if (chance === 1 || rng() < chance * chance || noise(x * 0.2, y * 0.2) < chance * 0.8) grid[y * W + x] = LAVA;
+        }
+      }
+      return grid;
+    }
+
+    function generateWorld(p) {
+      const seed = p.seed > 0 ? p.seed : Math.floor(Math.random() * 1e9);
+      const rng = mulberry32(seed);
+      const noise = makeNoise(rng);
+      const rd = reactionDiffusion(rng, p.feed, p.kill, p.steps);
+      let frac = p.caveFrac, grid;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        grid = buildTerrain(p, mulberry32(seed + attempt), rd, noise, frac);
+        if (countEmptyUnderground(grid) >= MIN_EMPTY_FRACTION * W * H) break;
+        frac = Math.min(0.9, frac + 0.04);   // too solid - open up more caves
+      }
+      return grid;
+    }
+
+    // find the biggest cave to start in
+    function findStartCells(grid) {
+      const comp = new Int32Array(W * H).fill(-1);
+      let best = [];
+      for (let y = SURFACE + 3; y < LAVA_START; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = y * W + x;
+          if (grid[i] !== EMPTY || comp[i] !== -1) continue;
+          const cells = [i];
+          comp[i] = i;
+          for (let k = 0; k < cells.length; k++) {
+            const c = cells[k], cx = c % W, cy = (c - cx) / W;
+            [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+              const nx = cx + d[0], ny = cy + d[1];
+              if (nx < 0 || nx >= W || ny < SURFACE + 3 || ny >= LAVA_START) return;
+              const ni = ny * W + nx;
+              if (grid[ni] === EMPTY && comp[ni] === -1) { comp[ni] = i; cells.push(ni); }
+            });
+          }
+          if (cells.length > best.length) best = cells;
+        }
+      }
+      if (best.length < 40) {   // no decent cave - dig a little room
+        best = [];
+        for (let y = SURFACE + 12; y < SURFACE + 18; y++) {
+          for (let x = 40; x < 60; x++) { grid[y * W + x] = EMPTY; best.push(y * W + x); }
+        }
+      }
+      return best;
+    }
+
+    // ----- THE WORLD -----
+    let grid = new Uint8Array(W * H);
+    let blockDamage = new Map();   // cell index -> zombie hits so far
+    let lavaExpiry = new Map();    // cell index -> game time it cools to stone
+    let startCells = [];
+    let inventory = {};
+    let currentBlock = STONE;
+    let player = null;
+    let players = [];
+    let zombies = [];
+    let zombiePositions = new Set();
+    let pendingZombieRespawns = 0;
+    let terrainDirty = true;
+
+    // ----- THE GAME STATE -----
+    let state = "playing";        // "playing", "paused", "won" or "lost"
+    let difficulty = 4;
+    let gt = 0;                   // game time in ms (stands still while paused)
+    let zombieStepAcc = 0;
+    let spawnDelay = FIRST_SPAWN;
+    let nextSpawnAt = null;
+    let nextPlayerAt = 0;
+    let activeNightCycle = -1;
+
+    // ----- THE CAMERA -----
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const mini = document.getElementById("minimap");
+    const miniCtx = mini.getContext("2d");
+    const miniBase = document.createElement("canvas");
+    miniBase.width = mini.width = W * MINI_PX;
+    miniBase.height = mini.height = H * MINI_PX;
+    const miniBaseCtx = miniBase.getContext("2d");
+    let viewW = 0, viewH = 0, viewLeft = 0, dpr = 1;
+    let cam = { x: W / 2, y: SURFACE + 12, zoom: 32 };
+    const MIN_ZOOM = 5, MAX_ZOOM = 90;
+
+    function clampCam() {
+      cam.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.zoom));
+      cam.x = Math.max(0, Math.min(W, cam.x));
+      cam.y = Math.max(0, Math.min(H, cam.y));
+    }
+    function offX() { return viewW / 2 - cam.x * cam.zoom; }
+    function offY() { return viewH / 2 - cam.y * cam.zoom; }
+    function centerOn(person) {
+      if (!person) return;
+      cam.x = person.x + 0.5;
+      cam.y = person.y + 0.5;
+      clampCam();
+    }
+    function keepInView(person) {
+      const sx = offX() + (person.x + 0.5) * cam.zoom, sy = offY() + (person.y + 0.5) * cam.zoom;
+      if (sx < viewW * 0.2 || sx > viewW * 0.8 || sy < viewH * 0.2 || sy > viewH * 0.8) centerOn(person);
+    }
+
+    // ----- SPRITES -----
+    const SPRITE = 64;
+    function emojiSprite(emoji, fontSize) {
+      const c = document.createElement("canvas");
+      c.width = c.height = SPRITE;
+      const g = c.getContext("2d");
+      g.font = fontSize + "px serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(emoji, SPRITE / 2, SPRITE / 2 + 2);
+      return c;
+    }
+    function glowSprite(base) {
+      const sil = document.createElement("canvas");
+      sil.width = sil.height = SPRITE;
+      const sg = sil.getContext("2d");
+      sg.drawImage(base, 0, 0);
+      sg.globalCompositeOperation = "source-in";
+      sg.fillStyle = "#ffe000";
+      sg.fillRect(0, 0, SPRITE, SPRITE);
+      const out = document.createElement("canvas");
+      out.width = out.height = SPRITE;
+      const og = out.getContext("2d");
+      for (let a = 0; a < 16; a++) {
+        og.drawImage(sil, Math.cos(a * Math.PI / 8) * 3, Math.sin(a * Math.PI / 8) * 3);
+      }
+      og.drawImage(base, 0, 0);
+      return out;
+    }
+    const zombieSprite = emojiSprite("🧟", 46);
+    const imposterSprite = glowSprite(zombieSprite);
+    const playerSprite = emojiSprite("🙂", 50);
+    const sleepSprite = emojiSprite("💤", 30);
+
+    // ----- DRAWING -----
+    function mixColor(day, night, amount) {
+      return "rgb(" + day.map(function (value, i) {
+        return Math.round(value + (night[i] - value) * amount);
+      }).join(", ") + ")";
+    }
+    function rgb(c, shade) {
+      return "rgb(" + Math.max(0, Math.min(255, c[0] + shade)) + "," +
+        Math.max(0, Math.min(255, c[1] + shade)) + "," + Math.max(0, Math.min(255, c[2] + shade)) + ")";
+    }
+    function cellShade(x, y) { return ((x * 73 + y * 151 + ((x * y) % 7)) % 5) * 5 - 10; }
+
+    function cycleAt(time) {
+      const seconds = (time / 1000) % 120;
+      if (seconds < 45) return { phase: "Day", darkness: 0 };
+      if (seconds < 60) return { phase: "Dusk", darkness: (seconds - 45) / 15 };
+      if (seconds < 105) return { phase: "Night", darkness: 1 };
+      return { phase: "Dawn", darkness: 1 - (seconds - 105) / 15 };
+    }
+
+    function hitsNeeded(type) {
+      if (difficulty < 2) return Infinity;
+      const stoneHits = Math.round(20 - (difficulty - 2) * 2);   // 20 at level 2, 2 at level 11
+      return Math.max(1, Math.round(stoneHits * BLOCK_TYPES[type].hits));
+    }
+
+    function draw() {
+      const Z = cam.zoom, ox = offX(), oy = offY();
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      const cycle = cycleAt(gt);
+      const skyBottom = oy + SURFACE * Z;
+      const sky = ctx.createLinearGradient(0, oy, 0, skyBottom);
+      sky.addColorStop(0, mixColor([135, 206, 235], [11, 16, 38], cycle.darkness));
+      sky.addColorStop(1, mixColor([216, 243, 255], [38, 51, 86], cycle.darkness));
+      ctx.fillStyle = sky;
+      ctx.fillRect(ox, Math.min(0, oy), W * Z, skyBottom - Math.min(0, oy));
+      const under = ctx.createLinearGradient(0, skyBottom, 0, oy + H * Z);
+      under.addColorStop(0, "#2a2119");
+      under.addColorStop(0.75, "#241a16");
+      under.addColorStop(1, "#4a1a0e");
+      ctx.fillStyle = under;
+      ctx.fillRect(ox, skyBottom, W * Z, (H - SURFACE) * Z);
+
+      const x0 = Math.max(0, Math.floor(-ox / Z)), x1 = Math.min(W - 1, Math.floor((viewW - ox) / Z));
+      const y0 = Math.max(0, Math.floor(-oy / Z)), y1 = Math.min(H - 1, Math.floor((viewH - oy) / Z));
+      const detail = Z >= 14;
+      for (let y = y0; y <= y1; y++) {
+        const py = Math.round(oy + y * Z), ph = Math.round(oy + (y + 1) * Z) - py;
+        for (let x = x0; x <= x1; x++) {
+          const i = y * W + x;
+          const t = grid[i];
+          if (t === EMPTY) continue;
+          const px = Math.round(ox + x * Z), pw = Math.round(ox + (x + 1) * Z) - px;
+          const color = BLOCK_TYPES[t].color;
+          if (t === LAVA && lavaExpiry.has(i)) {
+            const heat = Math.max(0, Math.min(1, (lavaExpiry.get(i) - gt) / (LAVA_SECONDS * 1000)));
+            ctx.fillStyle = mixColor(BLOCK_TYPES[STONE].color, color, heat);
+          } else {
+            ctx.fillStyle = rgb(color, t === LAVA ? cellShade(x + Math.floor(gt / 700), y) : cellShade(x, y));
+          }
+          ctx.fillRect(px, py, pw, ph);
+          if (detail) {
+            ctx.strokeStyle = "rgba(0,0,0,0.25)";
+            ctx.strokeRect(px + 0.5, py + 0.5, pw - 1, ph - 1);
+          }
+          const hits = blockDamage.get(i);
+          if (hits) drawCracks(px, py, pw, hits / hitsNeeded(t), Math.min(hits, 12));
+        }
+      }
+
+      const sleeping = difficulty === 0;
+      for (let z of zombies) {
+        const px = ox + z.drawX * Z, py = oy + z.drawY * Z;
+        ctx.drawImage(zombieSprite, px, py, Z, Z);
+        if (sleeping) ctx.drawImage(sleepSprite, px + Z * 0.3, py - Z * 0.4, Z * 0.6, Z * 0.6);
+      }
+      for (let person of players) {
+        const px = ox + person.drawX * Z, py = oy + person.drawY * Z;
+        if (person === player) {
+          ctx.strokeStyle = "#ffb300";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(px + 2, py + 2, Z - 4, Z - 4);
+        }
+        ctx.drawImage(person.disguised ? imposterSprite : playerSprite, px, py, Z, Z);
+      }
+
+      if (state === "lost") overlayText("💀 GAME OVER 💀", "#FF5252");
+      if (state === "paused") overlayText("⏸️ PAUSED", "white", "Tap the game to keep going");
+      if (state === "won") overlayText("🎉 YOU WIN! 🎉", "#FFD700");
+    }
+
+    function overlayText(text, color, sub) {
+      ctx.fillStyle = "rgba(0,0,0,0.5)";
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.fillStyle = color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "bold " + Math.min(70, viewW / 9) + "px sans-serif";
+      ctx.fillText(text, viewW / 2, viewH / 2 - 20);
+      if (sub) {
+        ctx.font = "bold " + Math.min(26, viewW / 24) + "px sans-serif";
+        ctx.fillText(sub, viewW / 2, viewH / 2 + 35);
+      }
+    }
+
+    function drawCracks(px, py, size, ratio, count) {
+      ctx.fillStyle = "rgba(0,0,0," + Math.min(0.6, ratio * 0.5) + ")";
+      ctx.fillRect(px, py, size, size);
+      if (size < 14) return;
+      ctx.strokeStyle = "rgba(0,0,0,0.8)";
+      ctx.beginPath();
+      for (let k = 0; k < count; k++) {
+        const a = k * 2.4;
+        ctx.moveTo(px + size / 2, py + size / 2);
+        ctx.lineTo(px + size / 2 + Math.cos(a) * size * 0.45, py + size / 2 + Math.sin(a) * size * 0.45);
+      }
+      ctx.stroke();
+    }
+
+    // ----- THE MINI MAP (every cell is 4 pixels) -----
+    let lastMiniDraw = 0;
+    function drawMini(now) {
+      if (mini.style.display === "none") return;
+      if (terrainDirty && now - lastMiniDraw > 150) {
+        terrainDirty = false;
+        lastMiniDraw = now;
+        miniBaseCtx.fillStyle = "#2a2119";
+        miniBaseCtx.fillRect(0, 0, miniBase.width, miniBase.height);
+        miniBaseCtx.fillStyle = "#87CEEB";
+        miniBaseCtx.fillRect(0, 0, miniBase.width, SURFACE * MINI_PX);
+        for (let y = SURFACE; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const t = grid[y * W + x];
+            if (t === EMPTY) continue;
+            miniBaseCtx.fillStyle = rgb(BLOCK_TYPES[t].color, 0);
+            miniBaseCtx.fillRect(x * MINI_PX, y * MINI_PX, MINI_PX, MINI_PX);
+          }
+        }
+      }
+      miniCtx.drawImage(miniBase, 0, 0);
+      for (let z of zombies) {
+        miniCtx.fillStyle = "#00e676";
+        miniCtx.fillRect(z.x * MINI_PX - 1, z.y * MINI_PX - 1, MINI_PX + 2, MINI_PX + 2);
+      }
+      for (let person of players) {
+        miniCtx.fillStyle = person.disguised ? "#ffe000" : "#ffffff";
+        miniCtx.fillRect(person.x * MINI_PX - 1, person.y * MINI_PX - 1, MINI_PX + 2, MINI_PX + 2);
+      }
+      miniCtx.strokeStyle = "#ff1744";
+      miniCtx.lineWidth = 2;
+      miniCtx.strokeRect((cam.x - viewW / 2 / cam.zoom) * MINI_PX, (cam.y - viewH / 2 / cam.zoom) * MINI_PX,
+                         viewW / cam.zoom * MINI_PX, viewH / cam.zoom * MINI_PX);
+    }
+
+    // ----- LAYOUT -----
+    const panel = document.getElementById("panel");
+    let pinned = false;
+    function fillWindow() {
+      dpr = window.devicePixelRatio || 1;
+      viewLeft = pinned && window.innerWidth >= 800 ? panel.offsetWidth : 0;
+      viewW = window.innerWidth - viewLeft;
+      viewH = window.innerHeight;
+      canvas.style.left = viewLeft + "px";
+      canvas.style.width = viewW + "px";
+      canvas.style.height = viewH + "px";
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+    window.addEventListener("resize", fillWindow);
+
+    // ----- HELPERS -----
+    function idx(x, y) { return y * W + x; }
+    function inWorld(x, y) { return x >= 0 && x < W && y >= 0 && y < H; }
+    function hasZombieAt(x, y) { return zombiePositions.has(x + "," + y); }
+    function playerAt(x, y) {
+      return players.find(function (person) { return person.x === x && person.y === y; });
+    }
+    let toastTimer = null;
+    function toast(text, ms) {
+      const el = document.getElementById("toast");
+      el.textContent = text;
+      el.style.display = text ? "block" : "none";
+      clearTimeout(toastTimer);
+      if (text) toastTimer = setTimeout(function () { el.style.display = "none"; }, ms || 2000);
+    }
+    function updateHud() {
+      const left = Math.max(0, GAME_SECONDS - Math.floor(gt / 1000));
+      const clock = difficulty === 0 ? "∞" : Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+      document.getElementById("status").textContent =
+        "👤 " + players.length + "  ⏱ " + clock + "  🧟 " + zombies.length +
+        (pendingZombieRespawns ? " (+" + pendingZombieRespawns + ")" : "") + "  " + cycleAt(gt).phase;
+    }
+
+    // ----- BRICK SUPPLY -----
+    const inventoryEl = document.getElementById("inventory");
+    function showInventory() {
+      inventoryEl.innerHTML = "";
+      BRICK_ORDER.forEach(function (type) {
+        const b = document.createElement("div");
+        b.className = "brick" + (type === currentBlock ? " sel" : "") + (inventory[type] <= 0 ? " empty" : "");
+        b.style.background = rgb(BLOCK_TYPES[type].color, 0);
+        b.textContent = BLOCK_TYPES[type].name + " ×" + inventory[type];
+        b.addEventListener("click", function () { currentBlock = type; showInventory(); });
+        inventoryEl.appendChild(b);
+      });
+    }
+
+    // ----- BUILDING OR BREAKING ONE SPOT -----
+    function coolLava() {
+      for (let [i, expiresAt] of lavaExpiry) {
+        if (gt >= expiresAt) {
+          grid[i] = STONE;
+          lavaExpiry.delete(i);
+          blockDamage.delete(i);
+          terrainDirty = true;
+        }
+      }
+    }
+
+    // mined bricks (by players or zombies) go into the inventory
+    function removeBlock(i) {
+      if (inventory[grid[i]] !== undefined) inventory[grid[i]]++;
+      grid[i] = EMPTY;
+      lavaExpiry.delete(i);
+      blockDamage.delete(i);
+      terrainDirty = true;
+    }
+
+    function placeBlock(x, y, type) {
+      if (inventory[type] <= 0) {
+        toast("Out of " + BLOCK_TYPES[type].name + " bricks! Mine some more.");
+        return false;
+      }
+      inventory[type]--;
+      const i = idx(x, y);
+      grid[i] = type;
+      blockDamage.delete(i);
+      if (type === LAVA) lavaExpiry.set(i, gt + LAVA_SECONDS * 1000);
+      terrainDirty = true;
+      return true;
+    }
+
+    function buildOrBreak(x, y) {
+      coolLava();
+      if (grid[idx(x, y)] !== EMPTY) removeBlock(idx(x, y));
+      else placeBlock(x, y, currentBlock);
+      showInventory();
+    }
+
+    // ----- PLAYERS -----
+    function newPerson(x, y) { return { x: x, y: y, drawX: x, drawY: y, disguised: false }; }
+
+    function spawnPlayer() {
+      for (let tries = 0; tries < 200; tries++) {
+        const c = startCells[Math.floor(Math.random() * startCells.length)];
+        const x = c % W, y = Math.floor(c / W);
+        if (grid[c] !== EMPTY || hasZombieAt(x, y) || playerAt(x, y)) continue;
+        players.push(newPerson(x, y));
+        updateHud();
+        return;
+      }
+    }
+
+    function toggleDisguise() {
+      if (!player) return;
+      player.disguised = !player.disguised;
+      showDisguise();
+      toast(player.disguised ? "🎭 Disguised as a zombie!" : "Disguise off", 1200);
+    }
+    function showDisguise() {
+      const b = document.getElementById("disguise-btn");
+      b.textContent = player && player.disguised ? "🙂 Take off disguise" : "🧟 Disguise as zombie";
+      b.classList.toggle("on", !!(player && player.disguised));
+    }
+
+    // ----- ZOMBIES -----
+    function spawnZombie() {
+      if (difficulty === 0) return false;
+      const start = Math.floor(Math.random() * W);
+      for (let offset = 0; offset < W; offset++) {
+        const x = (start + offset) % W;
+        if (hasZombieAt(x, 0)) continue;
+        zombies.push({ x: x, y: 0, drawX: x, drawY: -1 });
+        zombiePositions.add(x + ",0");
+        return true;
+      }
+      return false;
+    }
+
+    function zombieCap() { return 10 + difficulty * 6; }
+
+    function spawnWave() {
+      const howMany = Math.max(1, Math.ceil(zombies.length * (0.25 + difficulty * 0.075)));
+      for (let i = 0; i < howMany && zombies.length < zombieCap(); i++) {
+        if (!spawnZombie()) break;
+      }
+      checkIfCaught();
+    }
+
+    function moveOneZombie(z) {
+      // chase the nearest player who is NOT disguised
+      let target = null, best = Infinity;
+      for (let person of players) {
+        if (person.disguised) continue;
+        const d = Math.abs(person.x - z.x) + Math.abs(person.y - z.y);
+        if (d < best) { best = d; target = person; }
+      }
+      const nearImposters = players.filter(function (person) {
+        return person.disguised && Math.max(Math.abs(person.x - z.x), Math.abs(person.y - z.y)) <= 2;
+      });
+      const choices = [
+        { dx: 1, dy: 0, weight: 1 }, { dx: -1, dy: 0, weight: 1 },
+        { dx: 0, dy: 1, weight: 1 }, { dx: 0, dy: -1, weight: 1 }
+      ];
+      for (let c of choices) {
+        if (target) {
+          if (c.dx !== 0 && c.dx === Math.sign(target.x - z.x)) c.weight += 2;
+          if (c.dy !== 0 && c.dy === Math.sign(target.y - z.y)) c.weight += 2;
+        }
+        if (c.dy === 1) c.weight += 0.5;   // gentle drift down (y grows downwards)
+        for (let imp of nearImposters) {   // imposters make zombies slightly shy
+          const now = Math.abs(imp.x - z.x) + Math.abs(imp.y - z.y);
+          const after = Math.abs(imp.x - (z.x + c.dx)) + Math.abs(imp.y - (z.y + c.dy));
+          if (after > now) c.weight += 0.6;
+        }
+      }
+      let total = 0;
+      for (let c of choices) total += c.weight;
+      let pick = Math.random() * total;
+      let chosen = choices[0];
+      for (let c of choices) {
+        pick -= c.weight;
+        if (pick <= 0) { chosen = c; break; }
+      }
+
+      const nx = z.x + chosen.dx, ny = z.y + chosen.dy;
+      if (!inWorld(nx, ny)) return;
+      const i = idx(nx, ny);
+      if (grid[i] !== EMPTY) {
+        if (grid[i] === LAVA) { z.melted = true; return; }
+        const hits = (blockDamage.get(i) || 0) + 1;
+        if (hits >= hitsNeeded(grid[i])) removeBlock(i);   // the brick goes back to the inventory
+        else blockDamage.set(i, hits);
+        return;
+      }
+      if (hasZombieAt(nx, ny)) return;
+      zombiePositions.delete(z.x + "," + z.y);
+      z.x = nx;
+      z.y = ny;
+      zombiePositions.add(nx + "," + ny);
+    }
+
+    function zombieStepMs() { return 820 - difficulty * 40; }
+
+    function moveAllZombies() {
+      coolLava();
+      for (let z of zombies) moveOneZombie(z);
+      showInventory();
+      let melted = 0;
+      zombies = zombies.filter(function (z) {
+        if (!z.melted) return true;
+        zombiePositions.delete(z.x + "," + z.y);
+        melted++;
+        return false;
+      });
+      pendingZombieRespawns += melted * 2;
+      while (pendingZombieRespawns > 0 && zombies.length < zombieCap() && spawnZombie()) pendingZombieRespawns--;
+      if (zombies.length >= zombieCap()) pendingZombieRespawns = 0;
+      checkIfCaught();
+    }
+
+    // ----- GETTING CAUGHT -----
+    function checkIfCaught() {
+      if (state !== "playing" || difficulty === 0) return;
+      const survivors = players.filter(function (person) { return !hasZombieAt(person.x, person.y); });
+      if (survivors.length === players.length) return;
+      players = survivors;
+      if (!players.includes(player)) { player = players[0] || null; showDisguise(); }
+      if (dragging && !players.includes(dragging)) { dragging = null; dragPointerId = null; }
+      if (players.length === 0) gameLost();
+      else toast("A zombie caught a player! 😱");
+    }
+
+    function endBox(show) { document.getElementById("end-box").style.display = show ? "block" : "none"; }
+    function gameLost() { state = "lost"; endBox(true); }
+    function gameWon() { state = "won"; endBox(true); }
+
+    // ----- THE GAME LOOP -----
+    let previousFrame = null;
+    function gameFrame(timestamp) {
+      const elapsed = previousFrame === null ? 16 : Math.min(timestamp - previousFrame, 250);
+      previousFrame = timestamp;
+      if (state === "playing") tick(elapsed);
+      const amount = 1 - Math.pow(1 - SLIDE_SPEED, elapsed / (1000 / 60));
+      for (let e of players.concat(zombies)) {
+        e.drawX = Math.abs(e.x - e.drawX) < 0.01 ? e.x : e.drawX + (e.x - e.drawX) * amount;
+        e.drawY = Math.abs(e.y - e.drawY) < 0.01 ? e.y : e.drawY + (e.y - e.drawY) * amount;
+      }
+      draw();
+      drawMini(timestamp);
+      requestAnimationFrame(gameFrame);
+    }
+
+    let lastHud = -1;
+    function tick(dt) {
+      gt += dt;
+      coolLava();
+      if (difficulty > 0) {
+        zombieStepAcc += dt;
+        if (zombieStepAcc >= zombieStepMs()) {
+          zombieStepAcc = 0;
+          moveAllZombies();
+          if (state !== "playing") return;
+        }
+        const cycle = cycleAt(gt);
+        const nightCycle = cycle.phase === "Night" ? Math.floor(gt / 120000) : -1;
+        if (nightCycle !== -1 && nightCycle !== activeNightCycle) {
+          activeNightCycle = nightCycle;
+          spawnWave();
+          nextSpawnAt = gt + spawnDelay * 1000;
+        } else if (nightCycle === -1) {
+          activeNightCycle = -1;
+          nextSpawnAt = null;
+        } else if (nextSpawnAt !== null && gt >= nextSpawnAt) {
+          spawnWave();
+          spawnDelay = Math.max(2.5, spawnDelay - 0.5);
+          nextSpawnAt = gt + spawnDelay * (1.4 - difficulty * 0.08) * (0.8 + Math.random() * 0.4) * 1000;
+        }
+        if (gt >= GAME_SECONDS * 1000) { gameWon(); return; }
+      }
+      if (gt >= nextPlayerAt) {
+        spawnPlayer();
+        nextPlayerAt = gt + 5000 + Math.random() * 25000;
+      }
+      const quarter = Math.floor(gt / 250);
+      if (quarter !== lastHud) { lastHud = quarter; updateHud(); }
+    }
+
+    // ----- NEW GAME -----
+    function newWorld(regenerate) {
+      if (regenerate !== false) {
+        grid = generateWorld(params);
+        startCells = findStartCells(grid);
+      }
+      blockDamage.clear();
+      lavaExpiry.clear();
+      zombies = [];
+      zombiePositions.clear();
+      pendingZombieRespawns = 0;
+      inventory = {};
+      BRICK_ORDER.forEach(function (type) { inventory[type] = START_BRICKS; });
+      gt = 0;
+      zombieStepAcc = 0;
+      spawnDelay = FIRST_SPAWN;
+      nextSpawnAt = null;
+      activeNightCycle = -1;
+      nextPlayerAt = 5000 + Math.random() * 15000;
+      state = "playing";
+      dragging = null; dragPointerId = null; drawing = null;
+      const c = startCells[Math.floor(Math.random() * startCells.length)];
+      player = newPerson(c % W, Math.floor(c / W));
+      players = [player];
+      terrainDirty = true;
+      endBox(false);
+      showPause();
+      showInventory();
+      showDisguise();
+      updateHud();
+      centerOn(player);
+    }
+
+    // ----- PAUSE -----
+    function showPause() {
+      document.getElementById("pause-btn").textContent = state === "paused" ? "▶️ Play" : "⏸️ Pause";
+    }
+    function togglePause() {
+      if (state === "playing") { state = "paused"; dragging = null; drawing = null; }
+      else if (state === "paused") { state = "playing"; previousFrame = null; }
+      showPause();
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden && state === "playing") togglePause();
+    });
+
+    // ----- MOVING AND KEYBOARD -----
+    function doAction(dx, dy, build) {
+      if (state !== "playing" || !player) return;
+      const nx = player.x + dx, ny = player.y + dy;
+      if (!inWorld(nx, ny) || playerAt(nx, ny)) return;
+      if (build) {
+        if (hasZombieAt(nx, ny)) return;
+        buildOrBreak(nx, ny);
+      } else {
+        if (grid[idx(nx, ny)] !== EMPTY) return;
+        player.x = nx;
+        player.y = ny;
+        checkIfCaught();
+        if (player) keepInView(player);
+      }
+    }
+
+    let bHeld = false;
+    document.addEventListener("keydown", function (event) {
+      const key = event.key;
+      if (key === "p" || key === "P") { togglePause(); return; }
+      if (key === "d" || key === "D") { toggleDisguise(); return; }
+      if (key === "m" || key === "M") { setPanel(!panel.classList.contains("open")); return; }
+      if (key === "+" || key === "=") { cam.zoom *= 1.2; clampCam(); return; }
+      if (key === "-") { cam.zoom /= 1.2; clampCam(); return; }
+      if (key === "b" || key === "B") bHeld = true;
+      let dx = 0, dy = 0;
+      if (key === "ArrowUp") dy = -1;
+      if (key === "ArrowDown") dy = 1;
+      if (key === "ArrowLeft") dx = -1;
+      if (key === "ArrowRight") dx = 1;
+      if (!dx && !dy) return;
+      event.preventDefault();
+      doAction(dx, dy, bHeld);
+    });
+    document.addEventListener("keyup", function (event) {
+      if (event.key === "b" || event.key === "B") bHeld = false;
+    });
+
+    // ----- POINTERS: DRAW, DRAG, PINCH, PAN -----
+    function cellFromEvent(event) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: Math.floor((event.clientX - rect.left - offX()) / cam.zoom),
+        y: Math.floor((event.clientY - rect.top - offY()) / cam.zoom)
+      };
+    }
+
+    const pointers = new Map();   // pointerId -> {x, y} in canvas pixels
+    let gesture = null;           // two-finger pinch / pan
+    let panning = null;           // mouse right/middle-drag pan
+    let dragging = null, dragPointerId = null, drawing = null;
+    let spaceDown = false;
+    document.addEventListener("keydown", function (e) { if (e.code === "Space") spaceDown = true; });
+    document.addEventListener("keyup", function (e) { if (e.code === "Space") spaceDown = false; });
+
+    function localPoint(event) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    }
+
+    function startGesture() {
+      const pts = Array.from(pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+      const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+      gesture = { dist: dist, zoom: cam.zoom,
+                  wx: (mx - offX()) / cam.zoom, wy: (my - offY()) / cam.zoom };
+    }
+    function updateGesture() {
+      const pts = Array.from(pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+      const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+      cam.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, gesture.zoom * dist / gesture.dist));
+      cam.x = gesture.wx - (mx - viewW / 2) / cam.zoom;
+      cam.y = gesture.wy - (my - viewH / 2) / cam.zoom;
+      clampCam();
+    }
+
+    canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    canvas.addEventListener("pointerdown", function (event) {
+      if (panel.classList.contains("open") && !pinned) { setPanel(false); return; }
+      if (state === "paused") { togglePause(); return; }
+      const pt = localPoint(event);
+      if (canvas.setPointerCapture) { try { canvas.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ } }
+
+      if (event.pointerType === "mouse" && (event.button === 1 || event.button === 2 || spaceDown)) {
+        panning = { id: event.pointerId, x: pt.x, y: pt.y };
+        return;
+      }
+      pointers.set(event.pointerId, pt);
+      if (pointers.size === 2) {
+        dragging = null; dragPointerId = null; drawing = null;
+        startGesture();
+        return;
+      }
+      if (pointers.size > 2 || gesture || state !== "playing") return;
+
+      const cell = cellFromEvent(event);
+      const person = playerAt(cell.x, cell.y);
+      if (person) {
+        player = person;
+        dragging = person;
+        dragPointerId = event.pointerId;
+        showDisguise();
+      } else if (inWorld(cell.x, cell.y) && !hasZombieAt(cell.x, cell.y)) {
+        drawing = { pointerId: event.pointerId, start: cell, last: cell, moved: false,
+                    blockType: currentBlock, erase: grid[idx(cell.x, cell.y)] !== EMPTY };
+      }
+    });
+
+    canvas.addEventListener("pointermove", function (event) {
+      if (panning && panning.id === event.pointerId) {
+        const pt = localPoint(event);
+        cam.x -= (pt.x - panning.x) / cam.zoom;
+        cam.y -= (pt.y - panning.y) / cam.zoom;
+        panning.x = pt.x; panning.y = pt.y;
+        clampCam();
+        return;
+      }
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, localPoint(event));
+      if (gesture && pointers.size >= 2) { updateGesture(); return; }
+      if (state !== "playing") return;
+      const cell = cellFromEvent(event);
+      if (dragging && event.pointerId === dragPointerId) {
+        stepTowards(dragging, cell.x, cell.y);
+      } else if (drawing && event.pointerId === drawing.pointerId) {
+        if (cell.x !== drawing.start.x || cell.y !== drawing.start.y) drawing.moved = true;
+        if (drawing.moved) { drawBlockLine(drawing.last, cell, drawing); drawing.last = cell; }
+      }
+    });
+
+    function drawBlockLine(from, to, stroke) {
+      coolLava();
+      let x = from.x, y = from.y;
+      const dx = Math.abs(to.x - x), dy = Math.abs(to.y - y);
+      const stepX = x < to.x ? 1 : -1, stepY = y < to.y ? 1 : -1;
+      let error = dx - dy;
+      let touched = false;
+      while (true) {
+        if (inWorld(x, y)) {
+          const i = idx(x, y);
+          if (stroke.erase) {
+            if (grid[i] !== EMPTY) { removeBlock(i); touched = true; }
+          } else if (grid[i] === EMPTY && !playerAt(x, y) && !hasZombieAt(x, y)) {
+            if (!placeBlock(x, y, stroke.blockType)) break;
+            touched = true;
+          }
+        }
+        if (x === to.x && y === to.y) break;
+        const twice = error * 2;
+        if (twice > -dy) { error -= dy; x += stepX; }
+        if (twice < dx) { error += dx; y += stepY; }
+      }
+      if (touched) showInventory();
+    }
+
+    function finishPointer(event) {
+      if (panning && panning.id === event.pointerId) { panning = null; return; }
+      if (!pointers.has(event.pointerId)) return;
+      pointers.delete(event.pointerId);
+      if (gesture) {
+        if (pointers.size < 2) { gesture = null; pointers.clear(); }   // ignore the leftover finger
+        return;
+      }
+      if (dragging && event.pointerId === dragPointerId) {
+        dragging = null; dragPointerId = null;
+      } else if (drawing && event.pointerId === drawing.pointerId) {
+        if (event.type === "pointerup" && state === "playing") {
+          const cell = cellFromEvent(event);
+          if (cell.x !== drawing.start.x || cell.y !== drawing.start.y) drawing.moved = true;
+          if (drawing.moved) drawBlockLine(drawing.last, cell, drawing);
+          else if (inWorld(cell.x, cell.y) && !playerAt(cell.x, cell.y) && !hasZombieAt(cell.x, cell.y)) {
+            buildOrBreak(cell.x, cell.y);   // a simple tap
+          }
+        }
+        drawing = null;
+      }
+    }
+    canvas.addEventListener("pointerup", finishPointer);
+    canvas.addEventListener("pointercancel", finishPointer);
+
+    function stepTowards(person, tx, ty) {
+      if (tx === person.x && ty === person.y) return;
+      const dx = Math.sign(tx - person.x), dy = Math.sign(ty - person.y);
+      const order = Math.abs(tx - person.x) >= Math.abs(ty - person.y) ? [[dx, 0], [0, dy]] : [[0, dy], [dx, 0]];
+      for (let [mx, my] of order) {
+        if (!mx && !my) continue;
+        const nx = person.x + mx, ny = person.y + my;
+        if (!inWorld(nx, ny) || grid[idx(nx, ny)] !== EMPTY || playerAt(nx, ny)) continue;
+        person.x = nx;
+        person.y = ny;
+        checkIfCaught();
+        if (players.includes(person)) keepInView(person);
+        return;
+      }
+    }
+
+    canvas.addEventListener("wheel", function (event) {
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const mx = event.clientX - rect.left, my = event.clientY - rect.top;
+      const wx = (mx - offX()) / cam.zoom, wy = (my - offY()) / cam.zoom;
+      cam.zoom *= event.deltaY < 0 ? 1.15 : 1 / 1.15;
+      cam.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.zoom));
+      cam.x = wx - (mx - viewW / 2) / cam.zoom;
+      cam.y = wy - (my - viewH / 2) / cam.zoom;
+      clampCam();
+    }, { passive: false });
+
+    // ----- MINI MAP NAVIGATION -----
+    function miniMove(event) {
+      const rect = mini.getBoundingClientRect();
+      cam.x = (event.clientX - rect.left) / rect.width * W;
+      cam.y = (event.clientY - rect.top) / rect.height * H;
+      clampCam();
+    }
+    let miniDrag = false;
+    mini.addEventListener("pointerdown", function (e) { miniDrag = true; mini.setPointerCapture(e.pointerId); miniMove(e); });
+    mini.addEventListener("pointermove", function (e) { if (miniDrag) miniMove(e); });
+    mini.addEventListener("pointerup", function () { miniDrag = false; });
+    mini.addEventListener("pointercancel", function () { miniDrag = false; });
+
+    // ----- THE MENU -----
+    function setPanel(open) {
+      panel.classList.toggle("open", open);
+      if (!open) { pinned = false; document.getElementById("pin").classList.remove("on"); }
+      fillWindow();
+    }
+    document.getElementById("burger").addEventListener("click", function () {
+      setPanel(!panel.classList.contains("open"));
+    });
+    document.getElementById("close").addEventListener("click", function () { setPanel(false); });
+    document.getElementById("pin").addEventListener("click", function () {
+      pinned = !pinned;
+      document.getElementById("pin").classList.toggle("on", pinned);
+      fillWindow();
+    });
+    const mainView = document.getElementById("main-view"), settingsView = document.getElementById("settings-view");
+    document.getElementById("cog").addEventListener("click", function () {
+      const showSettings = settingsView.hidden;
+      settingsView.hidden = !showSettings;
+      mainView.hidden = showSettings;
+    });
+    document.getElementById("back-btn").addEventListener("click", function () {
+      settingsView.hidden = true;
+      mainView.hidden = false;
+    });
+    document.getElementById("pause-btn").addEventListener("click", togglePause);
+    document.getElementById("new-btn").addEventListener("click", function () { newWorld(); });
+    document.getElementById("restart-btn").addEventListener("click", function () { newWorld(); });
+    document.getElementById("disguise-btn").addEventListener("click", toggleDisguise);
+    document.getElementById("zoom-in").addEventListener("click", function () { cam.zoom *= 1.25; clampCam(); });
+    document.getElementById("zoom-out").addEventListener("click", function () { cam.zoom /= 1.25; clampCam(); });
+    document.getElementById("center-btn").addEventListener("click", function () { centerOn(player); });
+    document.getElementById("map-btn").addEventListener("click", function () {
+      const hidden = mini.style.display === "none";
+      mini.style.display = hidden ? "" : "none";
+      this.classList.toggle("on", hidden);
+      terrainDirty = true;
+    });
+
+    // ----- DIFFICULTY -----
+    const diffSlider = document.getElementById("difficulty");
+    function showDifficulty() {
+      difficulty = Number(diffSlider.value);
+      let text;
+      if (difficulty === 0) text = "0 — Creative: zombies always sleep 😴";
+      else if (difficulty === 1) text = "1 — Zombies are awake but can't break blocks";
+      else text = difficulty + " — Zombies break stone in " + hitsNeeded(STONE) + " hits";
+      document.getElementById("diff-label").textContent = text;
+      updateHud();
+    }
+    diffSlider.addEventListener("input", showDifficulty);
+
+    // ----- WORLD SETTINGS (⚙️) -----
+    const sliderBox = document.getElementById("param-sliders");
+    const sliderInputs = {};
+    PARAM_DEFS.forEach(function (def) {
+      const row = document.createElement("div");
+      row.className = "slider-row";
+      const label = document.createElement("label");
+      const name = document.createElement("span");
+      const value = document.createElement("span");
+      name.textContent = def.label;
+      label.appendChild(name);
+      label.appendChild(value);
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = def.min; input.max = def.max; input.step = def.step;
+      input.addEventListener("input", function () {
+        params[def.key] = Number(input.value);
+        value.textContent = input.value;
+      });
+      row.appendChild(label);
+      row.appendChild(input);
+      sliderBox.appendChild(row);
+      sliderInputs[def.key] = { input: input, value: value };
+    });
+    function showParams() {
+      PARAM_DEFS.forEach(function (def) {
+        sliderInputs[def.key].input.value = params[def.key];
+        sliderInputs[def.key].value.textContent = params[def.key];
+      });
+    }
+    function note(text) { document.getElementById("gen-note").textContent = text; }
+    document.getElementById("regen-btn").addEventListener("click", function () {
+      note("Making a new world…");
+      setTimeout(function () {
+        const t = performance.now();
+        newWorld();
+        const empty = Math.round(100 * countEmptyUnderground(grid) / (W * H));
+        note("Done in " + Math.round(performance.now() - t) + " ms. " + empty + "% of the world is empty underground.");
+      }, 30);
+    });
+    document.getElementById("save-defaults").addEventListener("click", function () {
+      localStorage.setItem(PARAMS_KEY, JSON.stringify(params));
+      note("Saved! New games on this device will start with these settings.");
+    });
+    document.getElementById("reset-defaults").addEventListener("click", function () {
+      localStorage.removeItem(PARAMS_KEY);
+      params = Object.assign({}, BUILTIN_PARAMS);
+      showParams();
+      note("Back to the built-in settings.");
+    });
+    document.getElementById("copy-defaults").addEventListener("click", function () {
+      const json = JSON.stringify(params);
+      if (navigator.clipboard) navigator.clipboard.writeText(json).catch(function () {});
+      note(json);
+    });
+
+    // ----- GO! -----
+    showParams();
+    showDifficulty();
+    cam.zoom = Math.round(Math.max(22, Math.min(40, window.innerWidth / 16)));
+    fillWindow();
+    newWorld();
+    requestAnimationFrame(gameFrame);
+  </script>
+
+</body>
+</html>
